@@ -408,8 +408,8 @@ function WorkspaceStatePanel({
 }
 
 function DatabaseWorkspaceTopBar({
-  activeServer,
-  connectionState,
+  contextServer,
+  contextConnectionState,
   selectedProfile,
   selectedState,
   selectedDatabase,
@@ -421,8 +421,8 @@ function DatabaseWorkspaceTopBar({
   onAddConnection,
   onToggleFullscreen,
 }: {
-  activeServer: ServerProfile | null;
-  connectionState: ConnectionState;
+  contextServer: ServerProfile | null;
+  contextConnectionState: ConnectionState;
   selectedProfile: DatabaseProfile | null;
   selectedState: DatabaseConnectionState;
   selectedDatabase: string | null;
@@ -475,18 +475,18 @@ function DatabaseWorkspaceTopBar({
         </div>
         <StatusBadge
           state={
-            activeServer
-              ? connectionState
-              : selectedProfile?.serverId
-                ? "disconnected"
-                : "connected"
+            contextServer
+              ? contextConnectionState
+              : selectedProfile
+                ? selectedState
+                : "disconnected"
           }
           label={
-            activeServer
-              ? sshStateLabel(connectionState)
+            contextServer
+              ? sshStateLabel(contextConnectionState)
               : selectedProfile?.serverId
                 ? "No server"
-                : "Local direct"
+                : "Local machine"
           }
         />
         {selectedProfile ? (
@@ -505,7 +505,7 @@ function DatabaseWorkspaceTopBar({
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <div className="hidden min-w-0 text-right sm:block">
           <p className="max-w-56 truncate text-[11px] font-medium text-foreground">
-            {selectedProfile?.name ?? activeServer?.name ?? "No server selected"}
+            {selectedProfile?.name ?? contextServer?.name ?? "No server selected"}
           </p>
           <p className="max-w-64 truncate font-mono text-[10px] text-muted-foreground">
             {selectedProfile
@@ -514,9 +514,9 @@ function DatabaseWorkspaceTopBar({
                   selectedProfile.port,
                   selectedProfile.socket,
                 )
-              : activeServer
-                ? `${activeServer.username}@${activeServer.host}:${activeServer.port}`
-                : "Choose or add a server profile"}
+              : contextServer
+                ? `${contextServer.username}@${contextServer.host}:${contextServer.port}`
+                : "Choose or add a database profile"}
           </p>
         </div>
         <Button
@@ -564,8 +564,9 @@ function DatabaseWorkspaceTopBar({
 }
 
 function DatabaseExplorerRail({
-  activeServer,
-  connectionState,
+  contextProfile,
+  contextServer,
+  contextConnectionState,
   profiles,
   profileStatus,
   snapshots,
@@ -582,8 +583,9 @@ function DatabaseExplorerRail({
   onRenameDatabase,
   onDropDatabase,
 }: {
-  activeServer: ServerProfile | null;
-  connectionState: ConnectionState;
+  contextProfile: DatabaseProfile | null;
+  contextServer: ServerProfile | null;
+  contextConnectionState: ConnectionState;
   profiles: DatabaseProfile[];
   profileStatus: "idle" | "loading" | "ready" | "error";
   snapshots: Record<string, DatabaseConnectionSnapshot>;
@@ -637,17 +639,37 @@ function DatabaseExplorerRail({
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[11px] font-medium text-foreground">
-              {activeServer?.name ?? "No server selected"}
+              {contextProfile?.serverId
+                ? (contextServer?.name ?? "No server selected")
+                : contextProfile
+                  ? "Local machine"
+                  : "No server selected"}
             </p>
             <p className="truncate font-mono text-[9px] text-muted-foreground">
-              {activeServer
-                ? `${activeServer.username}@${activeServer.host}:${activeServer.port}`
-                : "Choose a profile to begin"}
+              {contextProfile?.serverId
+                ? contextServer
+                  ? `${contextServer.username}@${contextServer.host}:${contextServer.port}`
+                  : "Server context unavailable"
+                : contextProfile
+                  ? "Local connection"
+                  : "Choose a profile to begin"}
             </p>
           </div>
           <StatusBadge
-            state={activeServer ? connectionState : "disconnected"}
-            label={activeServer ? sshStateLabel(connectionState) : "No server"}
+            state={
+              contextProfile
+                ? contextProfile.serverId
+                  ? contextConnectionState
+                  : (snapshots[contextProfile.id]?.state ?? "disconnected")
+                : "disconnected"
+            }
+            label={
+              contextProfile?.serverId
+                ? sshStateLabel(contextConnectionState)
+                : contextProfile
+                  ? "Local direct"
+                  : "No server"
+            }
           />
         </div>
       </div>
@@ -674,7 +696,11 @@ function DatabaseExplorerRail({
         <p className="text-[10px] leading-4 text-muted-foreground">
           {selection?.kind === "database" && selection.engine === "mysql"
             ? "MySQL does not support renaming a database safely. Create a new database and migrate its data instead."
-            : "Metadata loads one node at a time. Tunnels use 127.0.0.1 only."}
+            : contextProfile?.serverId
+              ? "Metadata loads one node at a time. SSH tunnels use 127.0.0.1 only."
+              : contextProfile
+                ? "Metadata loads one node at a time. This workspace connects directly to the local machine."
+                : "Metadata loads one node at a time."}
         </p>
       </div>
     </aside>
@@ -730,7 +756,9 @@ function DatabaseWorkspaceStatusBar({
               {databaseConnectionStateLabel(selectedState)}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{tunnelSummary(selectedSnapshot?.tunnel)}</span>
+            <span>
+              {selectedProfile?.serverId ? tunnelSummary(selectedSnapshot?.tunnel) : "Direct local"}
+            </span>
             <span aria-hidden="true">·</span>
             <span>
               {selectedProfile.engine === "mysql" ? "MySQL" : "PostgreSQL"}{" "}
@@ -907,6 +935,7 @@ function DatabaseManagerPage() {
   const connectionState = connection?.state ?? "disconnected";
   const sshConnected = connectionState === "connected";
   const activeServerId = activeServer?.id ?? "";
+  const connections = useConnectionStore((state) => state.connections);
 
   const serverProfiles = useDatabaseProfileStore(
     (state) => state.profiles[activeServerId] ?? EMPTY_PROFILES,
@@ -918,6 +947,8 @@ function DatabaseManagerPage() {
     () => [...serverProfiles, ...localProfiles],
     [localProfiles, serverProfiles],
   );
+  const profileScopes = useDatabaseProfileStore((state) => state.profiles);
+  const allCachedProfiles = useMemo(() => Object.values(profileScopes).flat(), [profileScopes]);
   const serverProfileStatus = useDatabaseProfileStore(
     (state) => state.status[activeServerId] ?? "idle",
   );
@@ -987,10 +1018,22 @@ function DatabaseManagerPage() {
   // Profiles are cached per server. An active tab from another server keeps
   // its own identity even when the current explorer cannot list it.
   const activeTabProfile = activeTab
-    ? (profiles.find((profile) => profile.id === activeTab.profileId) ?? null)
+    ? (allCachedProfiles.find((profile) => profile.id === activeTab.profileId) ?? null)
     : null;
   const selectedProfile = activeTab ? activeTabProfile : (profiles[0] ?? null);
   const selectedProfileId = activeTab?.profileId ?? selectedProfile?.id ?? null;
+  const selectedContextServer = selectedProfile?.serverId
+    ? (servers.find((server) => server.id === selectedProfile.serverId) ?? null)
+    : null;
+  const selectedContextConnection = selectedContextServer
+    ? (connections[selectedContextServer.id]?.state ?? "disconnected")
+    : "disconnected";
+  const contextServer = selectedProfile ? selectedContextServer : activeServer;
+  const contextConnectionState = selectedProfile?.serverId
+    ? selectedContextConnection
+    : selectedProfile
+      ? "disconnected"
+      : connectionState;
   const selectedSnapshot = selectedProfileId ? snapshots[selectedProfileId] : undefined;
   const selectedTestResult = selectedProfileId ? testResults[selectedProfileId] : undefined;
   const activeExplorerSelection = activeTab?.selection ?? null;
@@ -1400,7 +1443,7 @@ function DatabaseManagerPage() {
   }
 
   function handleActivateWorkspaceTab(profileId: string) {
-    const profile = profiles.find((entry) => entry.id === profileId);
+    const profile = allCachedProfiles.find((entry) => entry.id === profileId);
     if (profile) {
       openWorkspaceTab(profile);
       return;
@@ -1419,7 +1462,7 @@ function DatabaseManagerPage() {
     if (!selection) {
       return;
     }
-    const profile = profiles.find((entry) => entry.id === selection.profileId);
+    const profile = allCachedProfiles.find((entry) => entry.id === selection.profileId);
     if (profile) {
       openWorkspaceTab(profile);
     }
@@ -1705,7 +1748,7 @@ function DatabaseManagerPage() {
     <div className="mx-auto w-full max-w-[80rem] space-y-5">
       <PageHeader
         title="Databases"
-        description="Manage MySQL and PostgreSQL connection profiles on your servers. Every session uses a loopback SSH tunnel and keeps passwords in the OS credential store."
+        description="Manage local and SSH-tunneled MySQL and PostgreSQL connections. Local profiles connect directly on this computer; SSH profiles use a loopback tunnel and keep passwords in the OS credential store."
         actions={
           <Button asChild variant="secondary" size="sm">
             <Link to="/servers">Open servers</Link>
@@ -1796,8 +1839,8 @@ function DatabaseManagerPage() {
         )}
       >
         <DatabaseWorkspaceTopBar
-          activeServer={activeServer}
-          connectionState={connectionState}
+          contextServer={contextServer}
+          contextConnectionState={contextConnectionState}
           selectedProfile={selectedProfile}
           selectedState={selectedSnapshot?.state ?? "disconnected"}
           selectedDatabase={selectedDatabase}
@@ -1827,8 +1870,9 @@ function DatabaseManagerPage() {
           )}
         >
           <DatabaseExplorerRail
-            activeServer={activeServer}
-            connectionState={connectionState}
+            contextProfile={selectedProfile}
+            contextServer={contextServer}
+            contextConnectionState={contextConnectionState}
             profiles={profiles}
             profileStatus={profileStatus}
             snapshots={profilesRecord}
@@ -2096,7 +2140,7 @@ function DatabaseManagerPage() {
                             tab={activeTab}
                             snapshot={selectedSnapshot}
                             onConnect={() => {
-                              const profile = profiles.find(
+                              const profile = allCachedProfiles.find(
                                 (entry) => entry.id === activeTab.profileId,
                               );
                               if (profile) {
@@ -2247,8 +2291,9 @@ function DatabaseManagerPage() {
       </section>
 
       <p className="text-[10px] text-muted-foreground">
-        Database listeners are bound to 127.0.0.1 inside the existing SSH session. Passwords are
-        written to the OS credential store and are never rendered after saving.
+        Local profiles connect to loopback listeners on this computer. SSH profiles use 127.0.0.1
+        inside the existing SSH session. Passwords are written to the OS credential store and are
+        never rendered after saving.
       </p>
 
       {dialog ? (
@@ -2263,14 +2308,16 @@ function DatabaseManagerPage() {
             }
           }}
           onSaved={(saved) => {
-            if (saved.serverId === activeServerId) {
+            if (!saved.serverId || saved.serverId === activeServerId) {
               openWorkspaceTab(saved);
             }
             const savedServer = servers.find((server) => server.id === saved.serverId);
             setNotice(
-              savedServer && savedServer.id !== activeServerId
-                ? `Saved ${saved.name} for ${savedServer.name}. Select that server to open it.`
-                : `Saved ${saved.name}.`,
+              !saved.serverId
+                ? `Saved ${saved.name} for Local machine.`
+                : savedServer && savedServer.id !== activeServerId
+                  ? `Saved ${saved.name} for ${savedServer.name}. Select that server to open it.`
+                  : `Saved ${saved.name}.`,
             );
           }}
         />

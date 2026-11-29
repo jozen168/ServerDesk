@@ -33,7 +33,7 @@ import type { DatabaseWorkspaceView } from "@/stores/databaseWorkspaceStore";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { databaseExplorerNodeKey, useDatabaseExplorerStore } from "@/stores/databaseExplorerStore";
 import { useDatabaseHealthStore } from "@/stores/databaseHealthStore";
-import { useDatabaseProfileStore } from "@/stores/databaseProfileStore";
+import { LOCAL_DATABASE_PROFILE_KEY, useDatabaseProfileStore } from "@/stores/databaseProfileStore";
 import { useDatabaseQueryStore } from "@/stores/databaseQueryStore";
 import { useDatabaseRowStore } from "@/stores/databaseRowStore";
 import { useDatabaseRoleStore } from "@/stores/databaseRoleStore";
@@ -216,6 +216,16 @@ const profile: DatabaseProfile = {
   lastUsedAt: 1_700_000_000,
 };
 
+const localProfile: DatabaseProfile = {
+  ...profile,
+  id: "profile-local",
+  serverId: "",
+  name: "Local development",
+  host: "localhost",
+  port: 5432,
+  lastUsedAt: null,
+};
+
 const analyticsProfile: DatabaseProfile = {
   id: "profile-2",
   serverId: server.id,
@@ -318,6 +328,15 @@ const connectedSnapshot: DatabaseConnectionSnapshot = {
     openedAt: 1,
   },
   changedAt: 10,
+};
+
+const localConnectedSnapshot: DatabaseConnectionSnapshot = {
+  ...connectedSnapshot,
+  profileId: localProfile.id,
+  serverId: "",
+  name: localProfile.name,
+  changedAt: 11,
+  tunnel: undefined,
 };
 
 const disconnectedSnapshot: DatabaseConnectionSnapshot = {
@@ -1107,6 +1126,27 @@ describe("DatabaseManagerPage", () => {
     expect(screen.getByRole("button", { name: "Connect Primary" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit Primary" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete Primary" })).toBeInTheDocument();
+  });
+
+  it("opens a local profile in an explicitly labeled local-machine workspace", async () => {
+    useDatabaseProfileStore.setState({
+      profiles: { [LOCAL_DATABASE_PROFILE_KEY]: [localProfile] },
+      status: { [LOCAL_DATABASE_PROFILE_KEY]: "ready" },
+      snapshots: { [localProfile.id]: localConnectedSnapshot },
+      connectionStates: { [localProfile.id]: "connected" },
+      testResults: {},
+    });
+    renderPage();
+
+    expect((await screen.findAllByText("Local machine")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Direct connections on this computer")).toBeInTheDocument();
+    expect(screen.getAllByText("Local direct").length).toBeGreaterThan(0);
+    expect(screen.getByText("Local connection")).toBeInTheDocument();
+    expect(screen.getByText("Direct local")).toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace tab header")).toHaveTextContent(
+      /Local development.*localhost:5432/,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("1 local connection ready.");
   });
 
   it("connects and disconnects a profile through the store", async () => {
