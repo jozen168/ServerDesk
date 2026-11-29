@@ -202,6 +202,11 @@ mod tests {
     fn connection(server_id: &str, credential_ref: Option<&str>) -> NewDatabaseConnection {
         NewDatabaseConnection {
             server_id: server_id.to_string(),
+            connection_mode: if server_id.is_empty() {
+                crate::storage::DatabaseConnectionMode::LocalDirect
+            } else {
+                crate::storage::DatabaseConnectionMode::SshTunnel
+            },
             name: "Primary".to_string(),
             engine: DatabaseEngine::Postgresql,
             host: "127.0.0.1".to_string(),

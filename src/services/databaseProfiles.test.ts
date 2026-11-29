@@ -37,6 +37,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 const profile: DatabaseProfile = {
   id: "profile-1",
   serverId: "server-1",
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",
@@ -54,6 +55,7 @@ const profile: DatabaseProfile = {
 
 const input: DatabaseProfileInput = {
   serverId: "server-1",
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",

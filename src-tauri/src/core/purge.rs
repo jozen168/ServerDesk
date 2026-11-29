@@ -149,6 +149,7 @@ mod tests {
         database
             .create_database_connection(&NewDatabaseConnection {
                 server_id: server.id,
+                connection_mode: crate::storage::DatabaseConnectionMode::SshTunnel,
                 name: "Primary".to_string(),
                 engine: DatabaseEngine::Postgresql,
                 host: "127.0.0.1".to_string(),

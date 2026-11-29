@@ -216,6 +216,7 @@ mod tests {
         DatabaseConnection {
             id: "profile-1".to_string(),
             server_id: "server-1".to_string(),
+            connection_mode: crate::storage::DatabaseConnectionMode::SshTunnel,
             name: "Primary".to_string(),
             engine,
             host: "127.0.0.1".to_string(),

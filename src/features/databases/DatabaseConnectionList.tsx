@@ -174,9 +174,11 @@ function DatabaseConnectionList({
           const canReconnect = state !== "disconnected";
           const selected = profile.id === selectedProfileId;
 
-          const local = !profile.serverId;
+          const local = profile.connectionMode === "local_direct";
           const previousProfile = profiles[profileIndex - 1];
-          const previousLocal = previousProfile ? !previousProfile.serverId : null;
+          const previousLocal = previousProfile
+            ? previousProfile.connectionMode === "local_direct"
+            : null;
           const showGroup = previousLocal === null || previousLocal !== local;
 
           return (
@@ -266,14 +268,14 @@ function DatabaseConnectionList({
                       <RuntimeStat
                         label="Tunnel"
                         value={
-                          !profile.serverId
+                          profile.connectionMode === "local_direct"
                             ? "Direct loopback"
                             : tunnel?.state === "active" && tunnel.localPort
                               ? `127.0.0.1:${tunnel.localPort}`
                               : tunnelLabel(tunnel)
                         }
                         title={
-                          !profile.serverId
+                          profile.connectionMode === "local_direct"
                             ? "Direct connection to the local database listener."
                             : tunnel
                               ? `${tunnel.localHost}:${tunnel.localPort ?? "?"} to ${tunnel.remoteHost}:${tunnel.remotePort}`

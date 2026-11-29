@@ -202,6 +202,7 @@ export function databaseProfileInputFromForm(
 
   return {
     serverId: values.serverId.trim(),
+    connectionMode: values.serverId.trim().length > 0 ? "ssh_tunnel" : "local_direct",
     name: values.name.trim(),
     engine: values.engine,
     host: values.host.trim(),

@@ -247,6 +247,7 @@ export type DatabaseSslMode =
 export type DatabaseProfile = {
   id: string;
   serverId: string;
+  connectionMode: DatabaseConnectionMode;
   name: string;
   engine: DatabaseEngine;
   host: string;
@@ -262,10 +263,11 @@ export type DatabaseProfile = {
   lastUsedAt: number | null;
 };
 
-export type DatabaseConnectionMode = "ssh-tunnel" | "local-direct";
+export type DatabaseConnectionMode = "ssh_tunnel" | "local_direct";
 
 export type DatabaseProfileInput = {
   serverId: string;
+  connectionMode: DatabaseConnectionMode;
   name: string;
   engine: DatabaseEngine;
   host: string;

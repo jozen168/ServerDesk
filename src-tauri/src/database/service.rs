@@ -17,7 +17,7 @@ use crate::{
         database_profiles::DatabaseTestResult,
         ssh::{TunnelManager, TunnelRequest, TunnelSnapshot},
     },
-    storage::{DatabaseConnection, DatabaseEngine},
+    storage::{DatabaseConnection, DatabaseConnectionMode, DatabaseEngine},
 };
 
 use super::{
@@ -69,7 +69,7 @@ impl DatabaseConnectionRegistry {
         // Reconnect replaces the previous adapter and tunnel deterministically.
         self.disconnect(&profile.id).await?;
 
-        let tunnel = if profile.server_id.is_empty() {
+        let tunnel = if profile.connection_mode == DatabaseConnectionMode::LocalDirect {
             None
         } else {
             Some(
@@ -140,7 +140,7 @@ impl DatabaseConnectionRegistry {
     ) -> Result<DatabaseTestResult, AppError> {
         let adapter = adapter_for(profile.engine)?;
         let tunnel_profile_id = format!("database-test:{}", Uuid::new_v4());
-        let tunnel = if profile.server_id.is_empty() {
+        let tunnel = if profile.connection_mode == DatabaseConnectionMode::LocalDirect {
             None
         } else {
             Some(
@@ -296,6 +296,11 @@ mod tests {
         DatabaseConnection {
             id: "profile-1".to_string(),
             server_id: server_id.to_string(),
+            connection_mode: if server_id.is_empty() {
+                DatabaseConnectionMode::LocalDirect
+            } else {
+                DatabaseConnectionMode::SshTunnel
+            },
             name: "Primary".to_string(),
             engine: DatabaseEngine::Postgresql,
             host: "127.0.0.1".to_string(),

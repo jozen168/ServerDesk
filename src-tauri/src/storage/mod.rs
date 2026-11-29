@@ -19,9 +19,10 @@ pub use database_manager::{
 pub use error::StorageError;
 pub use history::MAX_OPERATION_HISTORY_RECORDS;
 pub use models::{
-    AuthType, DatabaseConnection, DatabaseEngine, DatabaseQueryHistory, DatabaseQueryHistoryFilter,
-    DatabaseQueryResult, DatabaseSavedQuery, KnownHost, NewDatabaseConnection,
-    NewDatabaseQueryHistory, NewDatabaseSavedQuery, NewOperationRecord, NewPortForward, NewProject,
-    NewSavedCommand, NewServer, OperationCategory, OperationHistoryFilter, OperationRecord,
-    OperationResult, PortForward, Preference, Project, SavedCommand, Server,
+    AuthType, DatabaseConnection, DatabaseConnectionMode, DatabaseEngine, DatabaseQueryHistory,
+    DatabaseQueryHistoryFilter, DatabaseQueryResult, DatabaseSavedQuery, KnownHost,
+    NewDatabaseConnection, NewDatabaseQueryHistory, NewDatabaseSavedQuery, NewOperationRecord,
+    NewPortForward, NewProject, NewSavedCommand, NewServer, OperationCategory,
+    OperationHistoryFilter, OperationRecord, OperationResult, PortForward, Preference, Project,
+    SavedCommand, Server,
 };

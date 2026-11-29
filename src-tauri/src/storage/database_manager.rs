@@ -4,14 +4,14 @@ use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 use uuid::Uuid;
 
 use crate::storage::{
-    Database, DatabaseConnection, DatabaseEngine, DatabaseQueryHistory, DatabaseQueryHistoryFilter,
-    DatabaseQueryResult, DatabaseSavedQuery, NewDatabaseConnection, NewDatabaseQueryHistory,
-    NewDatabaseSavedQuery, StorageError, database::now_unix,
+    Database, DatabaseConnection, DatabaseConnectionMode, DatabaseEngine, DatabaseQueryHistory,
+    DatabaseQueryHistoryFilter, DatabaseQueryResult, DatabaseSavedQuery, NewDatabaseConnection,
+    NewDatabaseQueryHistory, NewDatabaseSavedQuery, StorageError, database::now_unix,
 };
 
-const DATABASE_CONNECTION_COLUMNS: &str = "id, server_id, name, engine, host, port, socket, \
-     database_name, username, credential_ref, read_only, ssl_mode, created_at, updated_at, \
-     last_used_at";
+const DATABASE_CONNECTION_COLUMNS: &str = "id, server_id, connection_mode, name, engine, host, port, \
+     socket, database_name, username, credential_ref, read_only, ssl_mode, created_at, \
+     updated_at, last_used_at";
 
 const DATABASE_QUERY_HISTORY_COLUMNS: &str = "id, server_id, connection_id, engine, \
      database_name, sql_text, result, duration_ms, row_count, error_summary, started_at";
@@ -39,7 +39,13 @@ impl Database {
         let now = now_unix();
 
         self.with_connection(|connection| {
-            if database_connection_name_exists(connection, &input.server_id, &input.name, None)? {
+            if database_connection_name_exists(
+                connection,
+                &input.server_id,
+                input.connection_mode,
+                &input.name,
+                None,
+            )? {
                 return Err(StorageError::Conflict(
                     "a database connection with this name already exists for the server"
                         .to_string(),
@@ -48,12 +54,14 @@ impl Database {
 
             connection.execute(
                 "INSERT INTO database_connections (
-                    id, server_id, name, engine, host, port, socket, database_name,
-                    username, credential_ref, read_only, ssl_mode, created_at, updated_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    id, server_id, connection_mode, name, engine, host, port, socket,
+                    database_name, username, credential_ref, read_only, ssl_mode,
+                    created_at, updated_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     id,
                     nullable_server_id(&input.server_id),
+                    input.connection_mode.as_str(),
                     input.name,
                     input.engine.as_str(),
                     input.host,
@@ -100,7 +108,7 @@ impl Database {
         self.with_connection(|connection| {
             let mut statement = connection.prepare(&format!(
                 "SELECT {DATABASE_CONNECTION_COLUMNS} FROM database_connections \
-                 WHERE server_id IS NULL ORDER BY name COLLATE NOCASE, host, port"
+                 WHERE connection_mode = 'local_direct' ORDER BY name COLLATE NOCASE, host, port"
             ))?;
             let connections = statement
                 .query_map([], row_to_database_connection)?
@@ -134,8 +142,13 @@ impl Database {
         let now = now_unix();
 
         self.with_connection(|connection| {
-            if database_connection_name_exists(connection, &input.server_id, &input.name, Some(id))?
-            {
+            if database_connection_name_exists(
+                connection,
+                &input.server_id,
+                input.connection_mode,
+                &input.name,
+                Some(id),
+            )? {
                 return Err(StorageError::Conflict(
                     "a database connection with this name already exists for the server"
                         .to_string(),
@@ -144,12 +157,14 @@ impl Database {
 
             let changed = connection.execute(
                 "UPDATE database_connections SET
-                    server_id = ?1, name = ?2, engine = ?3, host = ?4, port = ?5,
-                    socket = ?6, database_name = ?7, username = ?8, credential_ref = ?9,
-                    read_only = ?10, ssl_mode = ?11, updated_at = ?12
-                 WHERE id = ?13",
+                    server_id = ?1, connection_mode = ?2, name = ?3, engine = ?4,
+                    host = ?5, port = ?6, socket = ?7, database_name = ?8,
+                    username = ?9, credential_ref = ?10, read_only = ?11,
+                    ssl_mode = ?12, updated_at = ?13
+                 WHERE id = ?14",
                 params![
                     nullable_server_id(&input.server_id),
+                    input.connection_mode.as_str(),
                     input.name,
                     input.engine.as_str(),
                     input.host,
@@ -211,7 +226,17 @@ impl Database {
         exclude_id: Option<&str>,
     ) -> Result<bool, StorageError> {
         self.with_connection(|connection| {
-            database_connection_name_exists(connection, server_id, name, exclude_id)
+            database_connection_name_exists(
+                connection,
+                server_id,
+                if server_id.trim().is_empty() {
+                    DatabaseConnectionMode::LocalDirect
+                } else {
+                    DatabaseConnectionMode::SshTunnel
+                },
+                name,
+                exclude_id,
+            )
         })
     }
 
@@ -397,6 +422,7 @@ fn get_database_connection(
 fn database_connection_name_exists(
     connection: &Connection,
     server_id: &str,
+    connection_mode: DatabaseConnectionMode,
     name: &str,
     exclude_id: Option<&str>,
 ) -> Result<bool, StorageError> {
@@ -405,19 +431,21 @@ fn database_connection_name_exists(
         Some(id) => connection.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM database_connections
-                WHERE (server_id = ?1 OR (server_id IS NULL AND ?1 IS NULL))
-                  AND name = ?2 COLLATE NOCASE AND id <> ?3
+                WHERE connection_mode = ?1
+                  AND (server_id = ?2 OR (server_id IS NULL AND ?2 IS NULL))
+                  AND name = ?3 COLLATE NOCASE AND id <> ?4
             )",
-            params![server_id, name, id],
+            params![connection_mode.as_str(), server_id, name, id],
             |row| row.get(0),
         )?,
         None => connection.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM database_connections
-                WHERE (server_id = ?1 OR (server_id IS NULL AND ?1 IS NULL))
-                  AND name = ?2 COLLATE NOCASE
+                WHERE connection_mode = ?1
+                  AND (server_id = ?2 OR (server_id IS NULL AND ?2 IS NULL))
+                  AND name = ?3 COLLATE NOCASE
             )",
-            params![server_id, name],
+            params![connection_mode.as_str(), server_id, name],
             |row| row.get(0),
         )?,
     };
@@ -467,19 +495,20 @@ fn row_to_database_connection(row: &Row<'_>) -> rusqlite::Result<DatabaseConnect
     Ok(DatabaseConnection {
         id: row.get(0)?,
         server_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-        name: row.get(2)?,
-        engine: database_engine(row, 3)?,
-        host: row.get(4)?,
-        port: u16_port(row, 5)?,
-        socket: row.get(6)?,
-        database_name: row.get(7)?,
-        username: row.get(8)?,
-        credential_ref: row.get(9)?,
-        read_only: row.get::<_, i64>(10)? != 0,
-        ssl_mode: row.get(11)?,
-        created_at: row.get(12)?,
-        updated_at: row.get(13)?,
-        last_used_at: row.get(14)?,
+        connection_mode: database_connection_mode(row, 2)?,
+        name: row.get(3)?,
+        engine: database_engine(row, 4)?,
+        host: row.get(5)?,
+        port: u16_port(row, 6)?,
+        socket: row.get(7)?,
+        database_name: row.get(8)?,
+        username: row.get(9)?,
+        credential_ref: row.get(10)?,
+        read_only: row.get::<_, i64>(11)? != 0,
+        ssl_mode: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
+        last_used_at: row.get(15)?,
     })
 }
 
@@ -518,6 +547,16 @@ fn row_to_database_saved_query(row: &Row<'_>) -> rusqlite::Result<DatabaseSavedQ
 fn database_engine(row: &Row<'_>, index: usize) -> rusqlite::Result<DatabaseEngine> {
     let raw: String = row.get(index)?;
     DatabaseEngine::from_str(&raw).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
+    })
+}
+
+fn database_connection_mode(
+    row: &Row<'_>,
+    index: usize,
+) -> rusqlite::Result<DatabaseConnectionMode> {
+    let raw: String = row.get(index)?;
+    DatabaseConnectionMode::from_str(&raw).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
     })
 }

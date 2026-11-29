@@ -228,7 +228,7 @@ export function DatabaseOperationsWorkspace({
   const database = tab.selection?.database ?? snapshot?.databaseName ?? tab.databaseName ?? null;
   const schema = tab.selection?.schema ?? (tab.engine === "mysql" ? database : null);
   const readOnly = snapshot?.readOnly ?? profile.readOnly;
-  const localDirect = profile.serverId.length === 0;
+  const localDirect = profile.connectionMode === "local_direct";
 
   const loadTables = useCallback(async () => {
     if (!connected || !database) {

@@ -16,9 +16,9 @@ use serverdesk_lib::{
         redaction::sanitize_sql_bounded,
     },
     storage::{
-        AuthType, Database, DatabaseConnection, DatabaseEngine, DatabaseQueryHistoryFilter,
-        DatabaseQueryResult, MAX_DATABASE_QUERY_HISTORY_LIMIT, NewDatabaseConnection,
-        NewDatabaseSavedQuery, NewServer,
+        AuthType, Database, DatabaseConnection, DatabaseConnectionMode, DatabaseEngine,
+        DatabaseQueryHistoryFilter, DatabaseQueryResult, MAX_DATABASE_QUERY_HISTORY_LIMIT,
+        NewDatabaseConnection, NewDatabaseSavedQuery, NewServer,
     },
 };
 
@@ -39,6 +39,11 @@ fn server_input(name: &str) -> NewServer {
 fn connection_input(server_id: &str, name: &str, engine: DatabaseEngine) -> NewDatabaseConnection {
     NewDatabaseConnection {
         server_id: server_id.to_string(),
+        connection_mode: if server_id.is_empty() {
+            DatabaseConnectionMode::LocalDirect
+        } else {
+            DatabaseConnectionMode::SshTunnel
+        },
         name: name.to_string(),
         engine,
         host: "127.0.0.1".to_string(),
@@ -356,7 +361,7 @@ fn filters_and_restart_persistence_keep_history_queryable() {
 
     {
         let database = Database::open(&path).expect("reopen database");
-        assert_eq!(database.schema_version().expect("schema version"), 7);
+        assert_eq!(database.schema_version().expect("schema version"), 8);
 
         let all = list_query_history(&database, &DatabaseQueryHistoryFilter::default())
             .expect("history after restart");

@@ -13,6 +13,7 @@ import type { DatabaseProfile } from "@/types/contracts";
 const profile: DatabaseProfile = {
   id: "profile-1",
   serverId: "server-1",
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",
@@ -85,6 +86,7 @@ describe("database profile form", () => {
     expect(validateDatabaseProfileForm(form)).toEqual({});
     expect(databaseProfileInputFromForm(form)).toEqual({
       serverId: "server-1",
+      connectionMode: "ssh_tunnel",
       name: "Primary",
       engine: "postgresql",
       host: "127.0.0.1",

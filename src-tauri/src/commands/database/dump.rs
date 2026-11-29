@@ -32,8 +32,8 @@ use crate::{
         validate_dump_request_id,
     },
     storage::{
-        Database, DatabaseConnection, NewOperationRecord, OperationCategory, OperationResult,
-        Server,
+        Database, DatabaseConnection, DatabaseConnectionMode, NewOperationRecord,
+        OperationCategory, OperationResult, Server,
     },
 };
 
@@ -346,7 +346,7 @@ fn load_server(database: &Database, server_id: &str) -> Result<Server, AppError>
 }
 
 fn ensure_remote_dump_profile(profile: &DatabaseConnection) -> Result<(), AppError> {
-    if profile.server_id.is_empty() {
+    if profile.connection_mode == DatabaseConnectionMode::LocalDirect {
         return Err(AppError::validation(
             "Database backups currently require an SSH-tunneled server profile.",
         )
@@ -657,6 +657,7 @@ mod tests {
         DatabaseConnection {
             id: "profile-1".to_string(),
             server_id: "server-1".to_string(),
+            connection_mode: crate::storage::DatabaseConnectionMode::SshTunnel,
             name: "Primary".to_string(),
             engine,
             host: "127.0.0.1".to_string(),

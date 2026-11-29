@@ -43,6 +43,7 @@ const connections: DatabaseProfile[] = [
   {
     id: "profile-1",
     serverId: "server-1",
+    connectionMode: "ssh_tunnel",
     name: "Primary",
     engine: "postgresql",
     host: "127.0.0.1",
@@ -60,6 +61,7 @@ const connections: DatabaseProfile[] = [
   {
     id: "profile-2",
     serverId: "server-1",
+    connectionMode: "ssh_tunnel",
     name: "Reporting",
     engine: "mysql",
     host: "127.0.0.1",

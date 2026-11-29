@@ -34,8 +34,8 @@ use serverdesk_lib::{
         mysql, postgres, restore_replaced_data, validate_export_request, validate_restore_request,
     },
     storage::{
-        AuthType, Database, DatabaseEngine, DatabaseQueryResult, NewDatabaseConnection,
-        NewDatabaseSavedQuery, NewServer,
+        AuthType, Database, DatabaseConnectionMode, DatabaseEngine, DatabaseQueryResult,
+        NewDatabaseConnection, NewDatabaseSavedQuery, NewServer,
     },
 };
 
@@ -1113,6 +1113,11 @@ fn new_server() -> NewServer {
 fn new_profile(server_id: &str) -> NewDatabaseConnection {
     NewDatabaseConnection {
         server_id: server_id.to_string(),
+        connection_mode: if server_id.is_empty() {
+            DatabaseConnectionMode::LocalDirect
+        } else {
+            DatabaseConnectionMode::SshTunnel
+        },
         name: "Primary".to_string(),
         engine: DatabaseEngine::Postgresql,
         host: "127.0.0.1".to_string(),
