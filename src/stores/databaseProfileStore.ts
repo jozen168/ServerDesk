@@ -23,6 +23,11 @@ import type {
 } from "@/types/contracts";
 
 type DatabaseProfileStatus = "idle" | "loading" | "ready" | "error";
+export const LOCAL_DATABASE_PROFILE_KEY = "__local__";
+
+function profileScopeKey(serverId: string): string {
+  return serverId || LOCAL_DATABASE_PROFILE_KEY;
+}
 
 type DatabaseProfileStore = {
   profiles: Record<string, DatabaseProfile[]>;
@@ -33,7 +38,7 @@ type DatabaseProfileStore = {
   busy: Record<string, boolean>;
   error: string | null;
   commandError: CommandError | null;
-  fetchProfiles: (serverId: string) => Promise<void>;
+  fetchProfiles: (serverId: string | null) => Promise<void>;
   fetchProfile: (id: string) => Promise<DatabaseProfile | null>;
   createProfile: (input: DatabaseProfileInput) => Promise<DatabaseProfile | null>;
   updateProfile: (id: string, input: DatabaseProfileInput) => Promise<DatabaseProfile | null>;
@@ -73,7 +78,8 @@ function cacheProfile(
       next[serverId] = remaining;
     }
   }
-  next[profile.serverId] = sortProfiles([...(next[profile.serverId] ?? []), profile]);
+  const key = profileScopeKey(profile.serverId);
+  next[key] = sortProfiles([...(next[key] ?? []), profile]);
   return next;
 }
 
@@ -154,10 +160,11 @@ export const useDatabaseProfileStore = create<DatabaseProfileStore>((set, get) =
   commandError: null,
 
   fetchProfiles: async (serverId) => {
+    const key = profileScopeKey(serverId ?? "");
     if (!isTauriRuntime()) {
       set((state) => ({
-        profiles: { ...state.profiles, [serverId]: [] },
-        status: { ...state.status, [serverId]: "ready" },
+        profiles: { ...state.profiles, [key]: [] },
+        status: { ...state.status, [key]: "ready" },
         error: null,
         commandError: null,
       }));
@@ -165,22 +172,22 @@ export const useDatabaseProfileStore = create<DatabaseProfileStore>((set, get) =
     }
 
     set((state) => ({
-      status: { ...state.status, [serverId]: "loading" },
+      status: { ...state.status, [key]: "loading" },
       error: null,
       commandError: null,
     }));
 
     try {
-      const profiles = await listDatabaseProfiles(serverId);
+      const profiles = (await listDatabaseProfiles(serverId)) ?? [];
       set((state) => ({
-        profiles: { ...state.profiles, [serverId]: sortProfiles(profiles) },
-        status: { ...state.status, [serverId]: "ready" },
+        profiles: { ...state.profiles, [key]: sortProfiles(profiles) },
+        status: { ...state.status, [key]: "ready" },
         error: null,
         commandError: null,
       }));
     } catch (error) {
       set((state) => ({
-        status: { ...state.status, [serverId]: "error" },
+        status: { ...state.status, [key]: "error" },
         error: getCommandErrorMessage(error),
         commandError: commandErrorFor(error),
       }));
@@ -214,7 +221,7 @@ export const useDatabaseProfileStore = create<DatabaseProfileStore>((set, get) =
       const profile = await createDatabaseProfile(input);
       set((state) => ({
         profiles: cacheProfile(state.profiles, profile),
-        status: { ...state.status, [profile.serverId]: "ready" },
+        status: { ...state.status, [profileScopeKey(profile.serverId)]: "ready" },
         error: null,
         commandError: null,
       }));
@@ -243,7 +250,7 @@ export const useDatabaseProfileStore = create<DatabaseProfileStore>((set, get) =
           profiles: cacheProfile(state.profiles, profile),
           status: {
             ...state.status,
-            [profile.serverId]: "ready",
+            [profileScopeKey(profile.serverId)]: "ready",
           },
           snapshots:
             connectionChanged && snapshot

@@ -120,6 +120,7 @@ function DatabaseProfileDialog({
 
   const savedPasswordExists = profile?.hasCredential ?? false;
   const destination = formatDatabaseEndpoint(values.host, values.port, values.socket);
+  const localDirect = values.serverId.trim().length === 0;
   const testError = testState.status === "error" ? describeConnectionError(testState.error) : null;
 
   function resetTestState() {
@@ -306,8 +307,11 @@ function DatabaseProfileDialog({
               <div>
                 <AlertTitle>Testing database connection</AlertTitle>
                 <AlertDescription>
-                  Opening an SSH tunnel to {destination} and authenticating with{" "}
-                  {DATABASE_ENGINE_LABELS[values.engine]}. This can take a few seconds.
+                  {localDirect
+                    ? `Connecting directly to ${destination}`
+                    : `Opening an SSH tunnel to ${destination}`}{" "}
+                  and authenticating with {DATABASE_ENGINE_LABELS[values.engine]}. This can take a
+                  few seconds.
                 </AlertDescription>
               </div>
             </Alert>
@@ -371,11 +375,41 @@ function DatabaseProfileDialog({
               ) : null}
             </div>
 
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="database-profile-connection-mode">Connection type</Label>
+              <Select
+                value={localDirect ? "local" : "ssh"}
+                onValueChange={(value) => {
+                  if (value === "local") {
+                    updateField("serverId", "");
+                  } else {
+                    updateField(
+                      "serverId",
+                      values.serverId || activeServerId || servers[0]?.id || "",
+                    );
+                  }
+                }}
+              >
+                <SelectTrigger id="database-profile-connection-mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="local">Local database · direct loopback</SelectItem>
+                  <SelectItem value="ssh">Server database · SSH tunnel</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Local mode connects only to a database listening on this computer. It does not
+                require an active ServerDesk server session.
+              </p>
+            </div>
+
             <div className="space-y-2">
               <Label htmlFor={fieldIds.serverId}>Server</Label>
               <Select
                 value={values.serverId}
                 onValueChange={(value) => updateField("serverId", value)}
+                disabled={localDirect}
               >
                 <SelectTrigger id={fieldIds.serverId} aria-invalid={Boolean(errors.serverId)}>
                   <SelectValue />
@@ -388,7 +422,11 @@ function DatabaseProfileDialog({
                   ))}
                 </SelectContent>
               </Select>
-              {errors.serverId ? (
+              {localDirect ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Not used for local direct connections.
+                </p>
+              ) : errors.serverId ? (
                 <p className="text-[11px] text-destructive">{errors.serverId}</p>
               ) : null}
             </div>
@@ -471,8 +509,9 @@ function DatabaseProfileDialog({
                   id="database-profile-socket-help"
                   className="text-[11px] leading-relaxed text-muted-foreground"
                 >
-                  Recorded as profile context. The tunnel still forwards loopback TCP to host and
-                  port.
+                  {localDirect
+                    ? "Local mode connects directly to this loopback host and port."
+                    : "Recorded as profile context. The tunnel forwards loopback TCP to this host and port."}
                 </p>
               )}
             </div>
@@ -601,10 +640,13 @@ function DatabaseProfileDialog({
           <Alert variant="info" className="py-2.5">
             <InfoIcon className="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
             <div>
-              <AlertTitle>Connections use an SSH local-forward tunnel</AlertTitle>
+              <AlertTitle>
+                {localDirect ? "Direct local database connection" : "SSH local-forward tunnel"}
+              </AlertTitle>
               <AlertDescription>
-                The database listener stays bound to 127.0.0.1 inside the SSH session. Testing opens
-                a transient tunnel and closes it before returning.
+                {localDirect
+                  ? "The database listener must be on localhost, 127.0.0.1, or ::1. Testing connects directly and does not open an SSH session."
+                  : "The database listener stays bound to 127.0.0.1 inside the SSH session. Testing opens a transient tunnel and closes it before returning."}
               </AlertDescription>
             </div>
           </Alert>

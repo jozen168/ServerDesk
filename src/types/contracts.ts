@@ -262,6 +262,8 @@ export type DatabaseProfile = {
   lastUsedAt: number | null;
 };
 
+export type DatabaseConnectionMode = "ssh-tunnel" | "local-direct";
+
 export type DatabaseProfileInput = {
   serverId: string;
   name: string;

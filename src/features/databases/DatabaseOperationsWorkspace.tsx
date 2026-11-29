@@ -228,6 +228,7 @@ export function DatabaseOperationsWorkspace({
   const database = tab.selection?.database ?? snapshot?.databaseName ?? tab.databaseName ?? null;
   const schema = tab.selection?.schema ?? (tab.engine === "mysql" ? database : null);
   const readOnly = snapshot?.readOnly ?? profile.readOnly;
+  const localDirect = profile.serverId.length === 0;
 
   const loadTables = useCallback(async () => {
     if (!connected || !database) {
@@ -458,23 +459,29 @@ export function DatabaseOperationsWorkspace({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {readOnly ? <Badge variant="warning">Read-only</Badge> : null}
-          <Badge variant={toolsReady ? "success" : "warning"}>
-            {toolsReady ? "Dump tools ready" : "Dump tools unavailable"}
-          </Badge>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void detectDumpTools(profile.id)}
-            disabled={scopedTools?.status === "loading"}
-          >
-            {scopedTools?.status === "loading" ? (
-              <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" />
-            )}
-            Check tools
-          </Button>
+          {localDirect ? (
+            <Badge variant="outline">Local direct · dumps unavailable</Badge>
+          ) : (
+            <>
+              <Badge variant={toolsReady ? "success" : "warning"}>
+                {toolsReady ? "Dump tools ready" : "Dump tools unavailable"}
+              </Badge>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void detectDumpTools(profile.id)}
+                disabled={scopedTools?.status === "loading"}
+              >
+                {scopedTools?.status === "loading" ? (
+                  <CircleNotchIcon className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ArrowClockwiseIcon className="size-3.5" aria-hidden="true" />
+                )}
+                Check tools
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -497,6 +504,19 @@ export function DatabaseOperationsWorkspace({
             >
               Retry detection
             </Button>
+          </div>
+        </Alert>
+      ) : null}
+
+      {localDirect ? (
+        <Alert variant="info">
+          <InfoIcon className="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+          <div>
+            <AlertTitle>Local direct mode</AlertTitle>
+            <AlertDescription>
+              CSV import and export are available for this connection. SQL dump and restore are
+              currently available only for SSH-tunneled profiles.
+            </AlertDescription>
           </div>
         </Alert>
       ) : null}
@@ -655,42 +675,50 @@ export function DatabaseOperationsWorkspace({
                     : undefined
             }
           />
-          <TransferActionCard
-            icon={<ArchiveBoxIcon className="size-4" aria-hidden="true" />}
-            title="Export SQL dump"
-            description="Run mysqldump, pg_dump, or pg_dumpall on the server and verify the output file."
-            actionLabel="Export dump"
-            disabled={!database}
-            onAction={() => setDumpDialog({ mode: "export", purpose: "dump" })}
-            reason={!database ? "Select a database" : undefined}
-          />
-          <TransferActionCard
-            icon={<ArchiveBoxIcon className="size-4" aria-hidden="true" />}
-            title="Restore SQL dump"
-            description="Preview the target, then restore a remote or local dump with an explicit confirmation."
-            actionLabel="Restore dump"
-            disabled={!database || readOnly}
-            onAction={() => setDumpDialog({ mode: "restore", purpose: "dump" })}
-            reason={readOnly ? "Read-only profile" : !database ? "Select a database" : undefined}
-          />
-          <TransferActionCard
-            icon={<HardDriveIcon className="size-4" aria-hidden="true" />}
-            title="Create backup"
-            description="Write a verified backup to a remote path or download it to this desktop."
-            actionLabel="Create backup"
-            disabled={!database}
-            onAction={() => setDumpDialog({ mode: "export", purpose: "backup" })}
-            reason={!database ? "Select a database" : undefined}
-          />
-          <TransferActionCard
-            icon={<HardDriveIcon className="size-4" aria-hidden="true" />}
-            title="Restore backup"
-            description="Restore a backup after reviewing the server, target database, and replaced data."
-            actionLabel="Restore backup"
-            disabled={!database || readOnly}
-            onAction={() => setDumpDialog({ mode: "restore", purpose: "backup" })}
-            reason={readOnly ? "Read-only profile" : !database ? "Select a database" : undefined}
-          />
+          {!localDirect ? (
+            <TransferActionCard
+              icon={<ArchiveBoxIcon className="size-4" aria-hidden="true" />}
+              title="Export SQL dump"
+              description="Run mysqldump, pg_dump, or pg_dumpall on the server and verify the output file."
+              actionLabel="Export dump"
+              disabled={!database}
+              onAction={() => setDumpDialog({ mode: "export", purpose: "dump" })}
+              reason={!database ? "Select a database" : undefined}
+            />
+          ) : null}
+          {!localDirect ? (
+            <TransferActionCard
+              icon={<ArchiveBoxIcon className="size-4" aria-hidden="true" />}
+              title="Restore SQL dump"
+              description="Preview the target, then restore a remote or local dump with an explicit confirmation."
+              actionLabel="Restore dump"
+              disabled={!database || readOnly}
+              onAction={() => setDumpDialog({ mode: "restore", purpose: "dump" })}
+              reason={readOnly ? "Read-only profile" : !database ? "Select a database" : undefined}
+            />
+          ) : null}
+          {!localDirect ? (
+            <TransferActionCard
+              icon={<HardDriveIcon className="size-4" aria-hidden="true" />}
+              title="Create backup"
+              description="Write a verified backup to a remote path or download it to this desktop."
+              actionLabel="Create backup"
+              disabled={!database}
+              onAction={() => setDumpDialog({ mode: "export", purpose: "backup" })}
+              reason={!database ? "Select a database" : undefined}
+            />
+          ) : null}
+          {!localDirect ? (
+            <TransferActionCard
+              icon={<HardDriveIcon className="size-4" aria-hidden="true" />}
+              title="Restore backup"
+              description="Restore a backup after reviewing the server, target database, and replaced data."
+              actionLabel="Restore backup"
+              disabled={!database || readOnly}
+              onAction={() => setDumpDialog({ mode: "restore", purpose: "backup" })}
+              reason={readOnly ? "Read-only profile" : !database ? "Select a database" : undefined}
+            />
+          ) : null}
         </div>
       </section>
 

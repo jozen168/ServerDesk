@@ -53,7 +53,8 @@ impl DatabaseConnectionRegistry {
         }
     }
 
-    /// Connects a saved profile through its loopback tunnel.
+    /// Connects a saved profile either through its SSH loopback tunnel or
+    /// directly to a validated local loopback listener.
     ///
     /// The password is supplied by the credential service and is only passed
     /// to the driver. A failed connect closes a tunnel that this call opened;
@@ -68,23 +69,29 @@ impl DatabaseConnectionRegistry {
         // Reconnect replaces the previous adapter and tunnel deterministically.
         self.disconnect(&profile.id).await?;
 
-        let tunnel = self
-            .tunnels
-            .open(TunnelRequest {
-                profile_id: profile.id.clone(),
-                server_id: profile.server_id.clone(),
-                remote_host: profile.host.clone(),
-                remote_port: profile.port,
-                socket: profile.socket.clone(),
-            })
-            .await?;
-        let request = match connect_request(profile, &tunnel, password, self.connect_timeout) {
-            Ok(request) => request,
-            Err(error) => {
-                let _ = self.tunnels.close(&profile.id).await;
-                return Err(error);
-            }
+        let tunnel = if profile.server_id.is_empty() {
+            None
+        } else {
+            Some(
+                self.tunnels
+                    .open(TunnelRequest {
+                        profile_id: profile.id.clone(),
+                        server_id: profile.server_id.clone(),
+                        remote_host: profile.host.clone(),
+                        remote_port: profile.port,
+                        socket: profile.socket.clone(),
+                    })
+                    .await?,
+            )
         };
+        let request =
+            match connect_request(profile, tunnel.as_ref(), password, self.connect_timeout) {
+                Ok(request) => request,
+                Err(error) => {
+                    let _ = self.tunnels.close(&profile.id).await;
+                    return Err(error);
+                }
+            };
 
         let mut adapter = adapter;
         match adapter.connect(request).await {
@@ -133,24 +140,30 @@ impl DatabaseConnectionRegistry {
     ) -> Result<DatabaseTestResult, AppError> {
         let adapter = adapter_for(profile.engine)?;
         let tunnel_profile_id = format!("database-test:{}", Uuid::new_v4());
-        let tunnel = self
-            .tunnels
-            .open(TunnelRequest {
-                profile_id: tunnel_profile_id.clone(),
-                server_id: profile.server_id.clone(),
-                remote_host: profile.host.clone(),
-                remote_port: profile.port,
-                socket: profile.socket.clone(),
-            })
-            .await?;
-
-        let request = match connect_request(profile, &tunnel, password, self.connect_timeout) {
-            Ok(request) => request,
-            Err(error) => {
-                let _ = self.tunnels.close(&tunnel_profile_id).await;
-                return Err(error);
-            }
+        let tunnel = if profile.server_id.is_empty() {
+            None
+        } else {
+            Some(
+                self.tunnels
+                    .open(TunnelRequest {
+                        profile_id: tunnel_profile_id.clone(),
+                        server_id: profile.server_id.clone(),
+                        remote_host: profile.host.clone(),
+                        remote_port: profile.port,
+                        socket: profile.socket.clone(),
+                    })
+                    .await?,
+            )
         };
+
+        let request =
+            match connect_request(profile, tunnel.as_ref(), password, self.connect_timeout) {
+                Ok(request) => request,
+                Err(error) => {
+                    let _ = self.tunnels.close(&tunnel_profile_id).await;
+                    return Err(error);
+                }
+            };
 
         let mut adapter = adapter;
         let result = match adapter.connect(request).await {
@@ -241,17 +254,23 @@ impl DatabaseConnectionRegistry {
 
 fn connect_request(
     profile: &DatabaseConnection,
-    tunnel: &TunnelSnapshot,
+    tunnel: Option<&TunnelSnapshot>,
     password: DatabasePassword,
     connect_timeout: Duration,
 ) -> Result<DatabaseConnectRequest, AppError> {
-    let local_port = tunnel.local_port.ok_or_else(|| {
-        AppError::internal("The database tunnel did not publish a loopback port.")
-    })?;
+    let (host, port) = match tunnel {
+        Some(tunnel) => {
+            let local_port = tunnel.local_port.ok_or_else(|| {
+                AppError::internal("The database tunnel did not publish a loopback port.")
+            })?;
+            (tunnel.local_host.clone(), local_port)
+        }
+        None => (profile.host.clone(), profile.port),
+    };
 
     Ok(DatabaseConnectRequest {
-        host: tunnel.local_host.clone(),
-        port: local_port,
+        host,
+        port,
         socket: profile.socket.clone(),
         database: profile.database_name.clone(),
         username: profile.username.clone(),

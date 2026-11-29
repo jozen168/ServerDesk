@@ -6,7 +6,7 @@
 use super::{errors::DatabaseError, traits::DatabaseConnectRequest};
 
 pub const LOOPBACK_VALIDATION_MESSAGE: &str =
-    "Database connections must target the loopback endpoint published by the SSH tunnel.";
+    "Database connections must target a loopback endpoint on the local machine or an SSH tunnel.";
 
 /// Validates endpoint, account, and timeout fields shared by MySQL and
 /// PostgreSQL.
