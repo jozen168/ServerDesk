@@ -260,6 +260,95 @@ fn profile_crud_coordinates_credentials_and_never_serializes_secrets() {
 }
 
 #[test]
+fn local_profile_crud_isolated_scope_and_credential_lifecycle() {
+    let (_directory, database, credentials, index, server_id) = setup();
+    let service = DatabaseProfileService::new(&database, &credentials, &index);
+
+    let mut local_input = profile_input("", "Primary");
+    local_input.host = "localhost".to_string();
+    let local = service.create(local_input).expect("create local profile");
+    assert!(local.is_local());
+    assert_eq!(local.host, "127.0.0.1");
+
+    let stored = database
+        .get_database_connection(&local.id)
+        .expect("read local profile")
+        .expect("local profile exists");
+    assert_eq!(stored.server_id, "");
+    let reference = stored.credential_ref.clone().expect("local credential");
+    assert_eq!(service.list_local().expect("list local profiles").len(), 1);
+    assert!(
+        service
+            .list(&server_id)
+            .expect("list server profiles")
+            .is_empty()
+    );
+    assert!(
+        !serde_json::to_string(&local)
+            .expect("local profile json")
+            .contains(&reference)
+    );
+
+    let mut updated_input = profile_input("", "Primary local");
+    updated_input.password = None;
+    let updated = service
+        .update(&local.id, updated_input)
+        .expect("update local profile");
+    assert_eq!(updated.name, "Primary local");
+    assert_eq!(
+        credentials.get_secret(&reference).expect("saved password"),
+        "fixture-password"
+    );
+
+    let server_profile = service
+        .create(profile_input(&server_id, "Primary"))
+        .expect("same name is allowed in server scope");
+    assert_eq!(service.list_local().expect("local profiles").len(), 1);
+    assert_eq!(service.list(&server_id).expect("server profiles").len(), 1);
+
+    service
+        .delete(&local.id, true)
+        .expect("delete local profile");
+    assert!(
+        database
+            .get_database_connection(&local.id)
+            .expect("read deleted local profile")
+            .is_none()
+    );
+    assert!(credentials.get_secret(&reference).is_err());
+    assert!(
+        service
+            .list_local()
+            .expect("local profiles after delete")
+            .is_empty()
+    );
+    assert!(
+        database
+            .get_database_connection(&server_profile.id)
+            .expect("server profile remains")
+            .is_some()
+    );
+}
+
+#[test]
+fn missing_server_scope_fails_before_a_database_credential_is_created() {
+    let (_directory, database, _credentials, index, _server_id) = setup();
+    let service = DatabaseProfileService::new(&database, &_credentials, &index);
+
+    let error = service
+        .create(profile_input("missing-server", "Primary"))
+        .expect_err("unknown server must fail");
+    assert_eq!(error.code, ErrorCode::NotFound);
+    assert!(index.references().expect("credential index").is_empty());
+    assert!(
+        database
+            .list_local_database_connections()
+            .expect("local profiles")
+            .is_empty()
+    );
+}
+
+#[test]
 fn deleting_a_server_scope_removes_every_database_credential_first() {
     let (_directory, database, credentials, index, server_id) = setup();
     let service = DatabaseProfileService::new(&database, &credentials, &index);
