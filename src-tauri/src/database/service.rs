@@ -292,6 +292,26 @@ fn adapter_for(engine: DatabaseEngine) -> Result<Box<dyn DatabaseAdapter>, AppEr
 mod tests {
     use super::*;
 
+    fn profile(server_id: &str) -> DatabaseConnection {
+        DatabaseConnection {
+            id: "profile-1".to_string(),
+            server_id: server_id.to_string(),
+            name: "Primary".to_string(),
+            engine: DatabaseEngine::Postgresql,
+            host: "127.0.0.1".to_string(),
+            port: 5432,
+            socket: None,
+            database_name: Some("app".to_string()),
+            username: "app".to_string(),
+            credential_ref: None,
+            read_only: true,
+            ssl_mode: Some("required".to_string()),
+            created_at: 0,
+            updated_at: 0,
+            last_used_at: None,
+        }
+    }
+
     #[test]
     fn saved_profiles_select_the_engine_adapter() {
         let mysql = adapter_for(DatabaseEngine::Mysql).expect("mysql adapter");
@@ -305,5 +325,45 @@ mod tests {
             postgres.capabilities().snapshot().engine,
             DatabaseEngine::Postgresql
         );
+    }
+
+    #[test]
+    fn local_profiles_keep_their_direct_endpoint_without_a_tunnel() {
+        let request = connect_request(
+            &profile(""),
+            None,
+            DatabasePassword::new("fixture-password"),
+            Duration::from_secs(4),
+        )
+        .expect("local request");
+
+        assert_eq!(request.host, "127.0.0.1");
+        assert_eq!(request.port, 5432);
+        assert_eq!(request.ssl_mode.as_deref(), Some("required"));
+        assert!(request.read_only);
+    }
+
+    #[test]
+    fn tunneled_profiles_use_the_published_loopback_endpoint() {
+        let request = connect_request(
+            &profile("server-1"),
+            Some(&TunnelSnapshot {
+                profile_id: "profile-1".to_string(),
+                server_id: "server-1".to_string(),
+                state: crate::core::ssh::TunnelState::Active,
+                local_host: "127.0.0.1".to_string(),
+                local_port: Some(43821),
+                remote_host: "10.0.0.8".to_string(),
+                remote_port: 5432,
+                socket: None,
+                opened_at: 1,
+            }),
+            DatabasePassword::new("fixture-password"),
+            Duration::from_secs(4),
+        )
+        .expect("tunnel request");
+
+        assert_eq!(request.host, "127.0.0.1");
+        assert_eq!(request.port, 43821);
     }
 }
