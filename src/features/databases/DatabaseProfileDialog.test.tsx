@@ -116,13 +116,16 @@ function enableTauriRuntime() {
   });
 }
 
-function renderDialog(editing: DatabaseProfile | null = null) {
+function renderDialog(
+  editing: DatabaseProfile | null = null,
+  options: { servers?: ServerProfile[]; activeServerId?: string | null } = {},
+) {
   const onOpenChange = vi.fn();
   const onSaved = vi.fn();
   render(
     <DatabaseProfileDialog
-      servers={[server]}
-      activeServerId={server.id}
+      servers={options.servers ?? [server]}
+      activeServerId={options.activeServerId === undefined ? server.id : options.activeServerId}
       profile={editing}
       onOpenChange={onOpenChange}
       onSaved={onSaved}
@@ -294,6 +297,93 @@ describe("DatabaseProfileDialog", () => {
       await screen.findByText("Enter the database password before testing this profile."),
     ).toBeInTheDocument();
     expect(testDatabaseProfileDraft).not.toHaveBeenCalled();
+  });
+
+  it("switches between local and SSH modes and disables the server field locally", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    const mode = screen.getByLabelText("Connection type");
+    expect(mode).toHaveTextContent("Server database · SSH tunnel");
+    expect(screen.getByLabelText("Server")).not.toBeDisabled();
+
+    await user.click(mode);
+    await user.click(
+      await screen.findByRole("option", { name: "Local database · direct loopback" }),
+    );
+    expect(screen.getByLabelText("Server")).toBeDisabled();
+    expect(screen.getByText(/The database listener must be on localhost/)).toBeInTheDocument();
+
+    await user.click(mode);
+    await user.click(await screen.findByRole("option", { name: "Server database · SSH tunnel" }));
+    expect(screen.getByLabelText("Server")).not.toBeDisabled();
+  });
+
+  it("creates a local profile without an SSH server", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createDatabaseProfile).mockImplementation(async (input) => ({
+      id: "profile-local",
+      serverId: input.serverId,
+      name: input.name,
+      engine: input.engine,
+      host: input.host,
+      port: input.port,
+      socket: input.socket ?? null,
+      databaseName: input.databaseName ?? null,
+      username: input.username,
+      hasCredential: true,
+      readOnly: input.readOnly,
+      sslMode: input.sslMode ?? null,
+      createdAt: 1,
+      updatedAt: 1,
+      lastUsedAt: null,
+    }));
+    const { onOpenChange, onSaved } = renderDialog(null, { servers: [], activeServerId: null });
+
+    await user.type(screen.getByLabelText("Profile name"), "Local app");
+    await user.type(screen.getByLabelText("Username"), "app");
+    await user.type(screen.getByLabelText("Database password"), "fixture-password");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+
+    await waitFor(() => {
+      expect(createDatabaseProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serverId: "",
+          host: "127.0.0.1",
+          port: 5432,
+          username: "app",
+          password: "fixture-password",
+        }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ serverId: "" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(document.body.textContent).not.toContain("fixture-password");
+  });
+
+  it("tests local values and preserves them after a typed failure", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testDatabaseProfileDraft).mockRejectedValue({
+      code: "validation",
+      message: "Local connections may use only localhost, 127.0.0.1, or ::1.",
+    });
+    renderDialog(null, { servers: [], activeServerId: null });
+
+    await user.type(screen.getByLabelText("Profile name"), "Local app");
+    await user.clear(screen.getByLabelText("Host"));
+    await user.type(screen.getByLabelText("Host"), "localhost");
+    await user.type(screen.getByLabelText("Username"), "app");
+    await user.type(screen.getByLabelText("Database password"), "fixture-password");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(await screen.findByText("Check the connection details")).toBeInTheDocument();
+    expect(screen.getByLabelText("Profile name")).toHaveValue("Local app");
+    expect(screen.getByLabelText("Host")).toHaveValue("localhost");
+    expect(screen.getByLabelText("Username")).toHaveValue("app");
+    expect(testDatabaseProfileDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ serverId: "", host: "localhost" }),
+      null,
+    );
   });
 
   it("saves a MySQL profile with all non-secret fields", async () => {
