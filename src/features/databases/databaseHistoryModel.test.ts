@@ -72,6 +72,22 @@ describe("database history model", () => {
     ).toBe(true);
   });
 
+  it("keeps local history scoped by connection without inventing a server id", () => {
+    expect(
+      buildDatabaseHistoryFilter(
+        { connectionId: "local-connection", result: "all", dateFrom: "", dateTo: "" },
+        { serverId: "", limit: 200 },
+      ),
+    ).toEqual({
+      serverId: "",
+      connectionId: "local-connection",
+      result: null,
+      startedAfter: null,
+      startedBefore: null,
+      limit: 200,
+    });
+  });
+
   it("formats durations at millisecond and second scales", () => {
     expect(formatHistoryDuration(42)).toBe("42 ms");
     expect(formatHistoryDuration(1_250)).toBe("1.3 s");

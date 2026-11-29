@@ -269,6 +269,11 @@ fn local_profile_crud_isolated_scope_and_credential_lifecycle() {
     let local = service.create(local_input).expect("create local profile");
     assert!(local.is_local());
     assert_eq!(local.host, "127.0.0.1");
+    assert_eq!(
+        database.list_servers().expect("list servers").len(),
+        1,
+        "creating a local profile must not create a fake SSH server"
+    );
 
     let stored = database
         .get_database_connection(&local.id)
@@ -327,6 +332,14 @@ fn local_profile_crud_isolated_scope_and_credential_lifecycle() {
             .get_database_connection(&server_profile.id)
             .expect("server profile remains")
             .is_some()
+    );
+    assert_eq!(
+        database
+            .list_servers()
+            .expect("list servers after local delete")
+            .len(),
+        1,
+        "local profile cleanup must not remove the real SSH server"
     );
 }
 
