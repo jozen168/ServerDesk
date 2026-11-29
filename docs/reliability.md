@@ -80,13 +80,18 @@ transfer identifier and a new partial path; no transfer is resumed silently.
 
 ## Database tunnels
 
-- A database tunnel is keyed by saved database profile and runs on the
+- An SSH database tunnel is keyed by saved database profile and runs on the
   existing authenticated SSH session through a `direct-tcpip` channel.
+- A local-direct profile skips the tunnel manager and connects to its validated
+  loopback host and port. It has no SSH dependency or listener resource.
 - The local listener always binds `127.0.0.1` with an OS-assigned ephemeral
-  port; a wildcard or public bind is not available through the tunnel API.
+  port for SSH profiles; a wildcard or public bind is not available through the
+  tunnel API. Local-direct profiles do not create a listener.
 - The remote endpoint is probed before a local port is published. SSH host-key,
   authentication, remote refusal, and timeout failures therefore surface as
   typed errors before any database driver or database login is attempted.
+- Local-direct host validation rejects non-loopback endpoints before any driver
+  login is attempted, so a remote direct-TCP connection cannot bypass SSH.
 - A duplicate request for the same profile and endpoint reuses the active
   tunnel. A conflicting endpoint, a request while the first tunnel is still
   opening, or a request past the tunnel bound returns `conflict`.
@@ -94,8 +99,9 @@ transfer identifier and a new partial path; no transfer is resumed silently.
   clients beyond the per-tunnel bound are closed rather than queued without
   limit.
 - Disconnecting a server, deleting a database profile, closing a tunnel, and
-  application exit close the listener and every forwarded channel. Failed setup
-  drops the listener and probe channel before returning the error.
+  application exit close the listener and every forwarded channel. Failed
+  tunnel setup drops the listener and probe channel before returning the error;
+  local disconnect closes the direct adapter without tunnel cleanup.
 - Forwarded bytes are never logged, and tunnel events contain only profile,
   endpoint, state, and local port metadata.
 

@@ -4,6 +4,12 @@ This document records the Database Manager MVP acceptance run for issue #191.
 It follows section 14 of the Database Manager plan and the project's existing
 MVP acceptance method in [acceptance.md](acceptance.md).
 
+The current local-direct regression and setup documentation is maintained in
+[database-regression.md](database-regression.md) and
+[database-manager.md](database-manager.md). This historical packaged-build
+record remains useful for the SSH-tunneled acceptance workflow; it does not
+claim that Unix sockets or remote direct TCP are supported.
+
 > **Release status:** This run used a pre-release build whose version metadata
 > still reported `0.1.0`. The Database Manager ships in `v0.1.1`. The artifact
 > names and hashes below describe the acceptance build, not the published
@@ -223,3 +229,19 @@ SERVERDESK_TEST_POSTGRES_USER=app \
 SERVERDESK_TEST_POSTGRES_PASSWORD=apppass \
   cargo test --manifest-path src-tauri/Cargo.toml --test database_postgres
 ```
+
+For the current local-direct regression suite and the frontend/browser checks,
+see [database-regression.md](database-regression.md). The repository-level
+commands are:
+
+```bash
+npm test -- --run
+npm run check
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+The live fixture commands above are opt-in and must be run with loopback-only
+container ports. If their environment variables are absent, the live suites
+skip rather than claiming a live database result.

@@ -55,20 +55,28 @@ run `--purge-data`, which reads both the database and the credential index and
 removes every credential known to the installation before deleting the local
 database.
 
-### Database tunnels
+### Database tunnels and local direct connections
 
-Database connections use an SSH local-forward tunnel by default. ServerDesk
+SSH-tunneled database connections use an SSH local-forward tunnel. ServerDesk
 binds the tunnel listener to `127.0.0.1` on an OS-assigned ephemeral port; it
 never binds a wildcard or public address, and it never opens a separate SSH
 connection for the tunnel. Each local client is carried in a `direct-tcpip`
 channel inside the authenticated SSH session.
+
+Local-direct profiles do not use SSH or open a ServerDesk tunnel. They connect
+only to `localhost`, `127.0.0.1`, or `::1` on this computer. The backend repeats
+that loopback validation before the database driver connects, so a saved local
+profile cannot be turned into a remote TCP client. Unix socket paths are not
+used; the profile's **Socket** value is metadata only.
 
 Forwarded payloads are streamed between the local socket and the SSH channel
 without being logged, persisted, or included in errors. Tunnel metadata is
 limited to the database profile identifier, remote host and port, optional Unix
 socket metadata, lifecycle state, and local loopback port. Listeners and
 channels are closed when the SSH session disconnects, the database profile is
-deleted, the tunnel is closed, or the application exits.
+deleted, the tunnel is closed, or the application exits. A local-direct
+profile has no listener or channel to clean up; disconnect closes only its
+database adapter.
 
 ### Network activity and updates
 
@@ -80,6 +88,8 @@ The application's network activity is limited to:
 
 - the SSH connection to a server profile you explicitly test or connect to, plus
   the DNS lookup needed to resolve that host;
+- a direct TCP connection to a local loopback database when you explicitly test
+  or connect a local-direct profile;
 - update checks and signed update downloads against
   `https://github.com/srosthai/ServerDesk/releases/latest/download/latest.json`
   and the release assets it names;
@@ -269,10 +279,13 @@ ServerDesk does not require root and does not use a hosted relay.
 
 Database Manager adds a second remote surface: SQL, DDL, row writes, CSV
 transfers, SQL dumps, role management, session control, and an SSH tunnel per
-connection. The audit follows the same trust model as the rest of the app: the
-local desktop session is trusted; the SSH server, the database server, and all
-returned metadata are untrusted. Operational setup, including least-privilege
-account examples and TLS choices, is in [database-manager.md](database-manager.md).
+SSH connection. Local-direct profiles add a same-user local endpoint but still
+treat all database responses as untrusted input.
+The audit follows the same trust model as the rest of the app: the local
+desktop session is trusted; the SSH server, any remote database server, the
+local database process, and all returned metadata are untrusted. Operational
+setup, including least-privilege account examples and TLS choices, is in
+[database-manager.md](database-manager.md).
 
 ### SQL construction and injection resistance
 

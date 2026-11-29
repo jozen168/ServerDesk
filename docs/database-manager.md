@@ -46,7 +46,106 @@ this first slice because the existing backup workflow runs vendor tools on the
 remote server; use SQL or CSV workflows for local databases until local backup
 tooling is added.
 
-## Before the first connection
+The complete local UI flow is:
+
+1. Open **Databases**; no SSH server needs to be connected.
+2. Select **Add connection** and choose **Local database · direct loopback**.
+3. Enter the TCP host, port, database, username, password, SSL mode, and
+   optional read-only setting for the local engine.
+4. Select **Test connection**. The test uses the direct loopback endpoint and
+   does not open an SSH tunnel.
+5. Select **Save connection**, then **Connect**. The workspace should identify
+   the profile as **This computer**, **No tunnel**, or **Direct loopback**.
+
+## Choose local direct or SSH tunnel
+
+Use **Local database · direct loopback** when the database server is running
+on this computer. Use **Server database · SSH tunnel** when the database is on
+an SSH host or on a private network reachable from that host.
+
+| Question                                 | Local direct                            | SSH tunnel                                                     |
+| ---------------------------------------- | --------------------------------------- | -------------------------------------------------------------- |
+| Is an SSH server profile required?       | No                                      | Yes, and its session must be connected                         |
+| Host and port are resolved by            | This computer                           | The SSH server                                                 |
+| Database endpoint accepted by ServerDesk | `localhost`, `127.0.0.1`, or `::1` only | The saved remote endpoint, reached through a loopback listener |
+| Database listener opened by ServerDesk   | None                                    | `127.0.0.1:<ephemeral-port>` on this computer                  |
+| SQL dump/restore wizard                  | Not available in this MVP               | Runs vendor tools on the SSH server                            |
+
+Remote direct TCP from the desktop is not supported. Unix socket paths are
+also not used for either mode; the **Socket** field is retained as profile
+context only, and the connection uses TCP **Host** and **Port**.
+
+## Set up a local PostgreSQL connection
+
+On the computer running ServerDesk, make PostgreSQL listen on a local TCP
+address and create a login role with access to the target database. A minimal
+local `pg_hba.conf` rule is:
+
+```text
+host    app    serverdesk_ro    127.0.0.1/32    scram-sha-256
+```
+
+Reload PostgreSQL after changing `pg_hba.conf`. **Peer** authentication applies
+to Unix sockets, not to the TCP connection ServerDesk opens. Verify the same
+path before using the UI:
+
+```bash
+psql -h 127.0.0.1 -p 5432 -U serverdesk_ro -d app -c 'SELECT 1'
+```
+
+In **Add connection**, choose **Local database · direct loopback** and use:
+
+- **Host:** `localhost` or `127.0.0.1`;
+- **Port:** `5432` unless PostgreSQL uses another local port;
+- **Database:** the catalog to browse, such as `app`;
+- **Username:** the PostgreSQL login role, such as `serverdesk_ro`;
+- **SSL mode:** **Engine default** or **Required** when the local server
+  requires TLS.
+
+No SSH connection or tunnel is created. PostgreSQL can browse only the catalog
+selected by this profile; choose another database by editing the profile and
+reconnecting.
+
+## Set up a local MySQL or MariaDB connection
+
+MySQL and MariaDB distinguish TCP accounts from Unix-socket accounts. Test the
+TCP path explicitly with `-h 127.0.0.1`; do not validate only with a bare
+`mysql` command, which may choose a Unix socket and a different
+`'user'@'host'` account:
+
+```bash
+mysql --protocol=TCP -h 127.0.0.1 -P 3306 \
+  -u serverdesk_ro -p app -e 'SELECT 1'
+```
+
+Grant the account for the host the server sees. For a same-computer TCP
+connection, a typical read-only account is:
+
+```sql
+CREATE USER 'serverdesk_ro'@'127.0.0.1'
+  IDENTIFIED BY 'replace-with-a-long-password';
+GRANT SELECT, SHOW VIEW ON `app`.* TO 'serverdesk_ro'@'127.0.0.1';
+```
+
+If an existing installation has only `'serverdesk_ro'@'localhost'` or uses an
+authentication plugin that works only through a Unix socket, create or alter a
+TCP-compatible account instead. Do not broaden the account to `'%'` just to
+make the first connection work.
+
+In **Add connection**, choose **Local database · direct loopback** and use:
+
+- **Host:** `localhost` or `127.0.0.1`;
+- **Port:** `3306` unless MySQL/MariaDB uses another local port;
+- **Database:** the schema to browse, such as `app`;
+- **Username:** the MySQL/MariaDB account, such as `serverdesk_ro`;
+- **SSL mode:** **Engine default** or **Required** when the server requires
+  TLS.
+
+MariaDB uses the same TCP and account-host rules. A container must publish its
+database port to the local loopback interface; a container name is not a
+supported ServerDesk host.
+
+## Before the first SSH-tunneled connection
 
 You need:
 

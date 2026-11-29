@@ -74,9 +74,9 @@ The flow proved that:
 
 The reusable scratch script is
 `.amp/in/orb-backup/playwright/issue-327-e2e.mjs`; it is intentionally not
-tracked as product test code. The inspected capture is:
-
-![Local and SSH database regression](../.amp/in/artifacts/issue-327-local-ssh-regression.png)
+tracked as product test code. The inspected capture is saved in the local
+verification workspace at
+`.amp/in/artifacts/issue-327-local-ssh-regression.png`.
 
 The capture also shows an existing unrelated `ServerDesk vundefined` label and
 toolbar overlap in the browser shell; neither affects the database assertions.

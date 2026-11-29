@@ -67,6 +67,7 @@ User guide:
 - [Features](docs/features.md)
 - [Updates and release signing](docs/updates.md)
 - [Database adapter architecture](docs/database-architecture.md)
+- [Local database regression and acceptance checks](docs/database-regression.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Security and privacy](docs/security.md)
 

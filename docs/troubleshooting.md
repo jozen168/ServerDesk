@@ -202,10 +202,33 @@ action changed the remote state.
 
 ## Database Manager problems
 
-The Database Manager adds a database login and an SSH tunnel on top of the
-normal server connection. The full setup and recovery guide is
-[database-manager.md](database-manager.md); the checks below cover the most
-common failure groups.
+The Database Manager adds a database login and, for SSH profiles, a tunnel on
+top of the normal server connection. Local-direct profiles connect directly to
+the database's loopback TCP listener on this computer. The full setup and
+recovery guide is [database-manager.md](database-manager.md); the checks below
+cover the most common failure groups.
+
+### A local direct connection cannot be opened
+
+Error codes: `validation`, `database_auth`, `connection`, or `timeout`.
+
+- Select **Local database · direct loopback** and leave **Server** unused. A
+  local profile does not require an SSH session.
+- Use `localhost`, `127.0.0.1`, or `::1` only. Remote hostnames, LAN addresses,
+  and Unix socket paths are rejected by design.
+- Test the exact TCP path with `psql -h 127.0.0.1 -p 5432 ...` or
+  `mysql --protocol=TCP -h 127.0.0.1 -P 3306 ...`; a successful bare `psql` or
+  `mysql` command may have used a Unix socket instead.
+- PostgreSQL needs a matching `pg_hba.conf` `host` rule and a login role.
+  Peer authentication is not used for ServerDesk's TCP connection.
+- MySQL/MariaDB matches accounts by both username and source host. An account
+  granted only as `'user'@'localhost'` may not match TCP as
+  `'user'@'127.0.0.1'`; grant the least-privilege TCP account explicitly.
+- If TLS is required, choose **Required** or a validating SSL mode that trusts
+  the server certificate. A private CA is not configurable in this MVP, so
+  **Required** is the practical choice for local development certificates.
+- Check that the port is listening on the local machine. ServerDesk does not
+  start, install, or reconfigure PostgreSQL, MySQL, or MariaDB.
 
 ### The database tunnel cannot be opened
 
@@ -229,10 +252,12 @@ Error codes: `tunnel`, `connection`, `timeout`, or `conflict`.
 Error code: `database_auth` (the UI may label it as an authentication failure).
 
 - Confirm the database username, password, and database name with the vendor
-  client from the SSH server. The SSH username is not the database username.
-- Check the account's source host. The database sees the SSH server's address,
-  not this computer's address. For MySQL, grant the account for
-  `127.0.0.1` only when the database is on the SSH server.
+  client from the same network path as the profile. The SSH username is not the
+  database username.
+- For an SSH profile, the database sees the SSH server's address, not this
+  computer's address. For a local profile, it normally sees `127.0.0.1`.
+- For MySQL/MariaDB, grant the account for the exact source host and remember
+  that Unix-socket and TCP authentication can select different accounts.
 - For PostgreSQL, confirm the target database exists and that `pg_hba.conf`
   has a matching TCP password rule before any broader rule. Reload PostgreSQL
   after changing it.
@@ -243,8 +268,9 @@ Error code: `database_auth` (the UI may label it as an authentication failure).
 
 Error code: `timeout`.
 
-- Tunnel setup and database connect are bounded at 10 seconds. Check server
-  load, firewall rules, and whether the database is running.
+- SSH tunnel setup and database connect are bounded at 10 seconds. A local
+  profile skips tunnel setup; check whether its local database is running and
+  listening on the configured loopback port.
 - SQL and row reads default to 10 seconds and allow at most 30 seconds. Raise
   the timeout in the SQL tab for a slow statement; metadata and Data-tab reads
   do not offer a per-request timeout.
@@ -274,6 +300,8 @@ Error codes: `capability` or `not_found`.
 
 - Install `mysqldump` and `mysql` (MySQL/MariaDB) or `pg_dump`, `pg_dumpall`,
   `pg_restore`, and `psql` (PostgreSQL) on the SSH server.
+- The dump and restore wizard is not available for local-direct profiles in
+  this MVP. Use SQL or CSV workflows, or run the vendor tool locally yourself.
 - Confirm the binaries are on the SSH account's `PATH` and that the client
   major version is at least the server major version.
 - ServerDesk does not install packages or use a desktop-side client.

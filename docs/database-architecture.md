@@ -7,6 +7,9 @@ capability documents, stable error kinds, and bounded pages only. User-facing
 setup, least-privilege accounts, TLS choices, and safety guidance are in
 [database-manager.md](database-manager.md).
 
+The reproducible local-direct regression commands and browser proof are
+recorded in [database-regression.md](database-regression.md).
+
 This slice adds the shared foundation and live SQLx adapters for both MySQL and
 PostgreSQL. Both adapters connect through either a validated local loopback
 endpoint or an SSH tunnel endpoint, enforce read-only sessions, discover the
@@ -201,9 +204,11 @@ timeout, query, capability, and cancellation failures into `DatabaseError`.
 ## MySQL adapter
 
 `database::mysql::MysqlDatabaseAdapter` uses SQLx with the Tokio runtime and
-rustls. It accepts only `127.0.0.1` or `::1` endpoints because the application
-never opens a database port outside the SSH tunnel; `DatabaseConnectionRegistry`
-feeds it the loopback host and ephemeral port from `TunnelManager`.
+rustls. It accepts only loopback endpoints (`127.0.0.1` or `::1`; `localhost`
+is normalized before validation). The registry feeds it either the local
+profile's direct port or the loopback host and ephemeral port from
+`TunnelManager`; a remote direct TCP address is rejected before the driver
+connects.
 
 The adapter:
 
@@ -230,9 +235,9 @@ and neither includes the password or a connection string.
 
 `database::postgres::PostgresDatabaseAdapter` uses the same SQLx runtime,
 rustls configuration, and loopback-only request validation as the MySQL
-adapter. It opens one authenticated connection to the tunnel endpoint, reads
-`version()` and `current_database()` once, and builds the capability document
-from that exact server version.
+adapter. It opens one authenticated connection to either the local direct
+endpoint or the tunnel endpoint, reads `version()` and `current_database()`
+once, and builds the capability document from that exact server version.
 
 The adapter:
 
@@ -271,7 +276,7 @@ disturbs the active session for the same profile.
 
 | Command                         | Purpose                                                      |
 | ------------------------------- | ------------------------------------------------------------ |
-| `list_database_profiles`        | List saved profiles for one server                           |
+| `list_database_profiles`        | List saved profiles for one server or the local scope        |
 | `get_database_profile`          | Read one profile                                             |
 | `create_database_profile`       | Validate, create the saved password, persist metadata        |
 | `update_database_profile`       | Validate, replace or create the password, persist metadata   |
@@ -287,6 +292,14 @@ unconfirmed request before closing a session or tunnel, deleting the credential,
 or removing the profile row. The UI confirmation names the profile, server,
 engine, and local data that is removed; the backend check makes bypassing that
 dialog fail closed.
+
+Local profiles use an empty `serverId` in the command DTO and a SQL `NULL`
+`server_id` in storage. They do not create a placeholder `servers` row. The
+registry branches once at the connection boundary: an empty server scope uses
+the validated profile host and port directly, while a non-empty server scope
+opens or reuses the SSH local-forward tunnel. Both paths then use the same
+adapter, read-only session setup, SSL mapping, typed errors, history redaction,
+and cleanup behavior. Local profiles never call the tunnel manager.
 
 DTOs are camelCase. `DatabaseProfile` exposes `hasCredential` rather than the
 opaque credential reference, and neither the reference nor a password is ever
