@@ -154,6 +154,77 @@ fn history_redacts_sql_and_error_summaries_before_storage() {
 }
 
 #[test]
+fn local_history_is_stored_without_server_scope_and_remains_connection_scoped() {
+    let database = Database::in_memory().expect("in-memory database");
+    let server = database
+        .create_server(&server_input("Production"))
+        .expect("create server");
+    let local = database
+        .create_database_connection(&connection_input("", "Local", DatabaseEngine::Postgresql))
+        .expect("create local connection");
+    let remote = database
+        .create_database_connection(&connection_input(
+            &server.id,
+            "Remote",
+            DatabaseEngine::Postgresql,
+        ))
+        .expect("create remote connection");
+
+    record(
+        &database,
+        &local,
+        "ALTER ROLE app WITH PASSWORD 'local-secret-token'",
+        DatabaseQueryResult::Success,
+        100,
+    );
+    record(
+        &database,
+        &remote,
+        "ALTER ROLE app WITH PASSWORD 'remote-secret-token'",
+        DatabaseQueryResult::Success,
+        200,
+    );
+
+    let history = list_query_history(&database, &DatabaseQueryHistoryFilter::default())
+        .expect("list history");
+    assert_eq!(history.len(), 2);
+    let local_entry = history
+        .iter()
+        .find(|entry| entry.connection_id == local.id)
+        .expect("local history entry");
+    assert_eq!(local_entry.server_id, "");
+    assert_eq!(
+        list_query_history(
+            &database,
+            &DatabaseQueryHistoryFilter {
+                connection_id: Some(local.id.clone()),
+                ..DatabaseQueryHistoryFilter::default()
+            },
+        )
+        .expect("local connection history"),
+        vec![local_entry.clone()]
+    );
+    assert!(
+        list_query_history(
+            &database,
+            &DatabaseQueryHistoryFilter {
+                server_id: Some(server.id),
+                ..DatabaseQueryHistoryFilter::default()
+            },
+        )
+        .expect("remote server history")
+        .iter()
+        .all(|entry| entry.connection_id == remote.id)
+    );
+    assert!(
+        history
+            .iter()
+            .all(|entry| !entry.sql_text.contains("secret-token")),
+        "history must not retain literal query secrets"
+    );
+}
+
+#[test]
 fn oversized_history_sql_is_bounded_and_error_summary_is_short() {
     let (database, connection) = fixture();
     let sql = format!(
