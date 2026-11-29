@@ -19,7 +19,7 @@ An MSI is intentionally not produced. The NSIS installer is the supported Window
 
 - Product name: `ServerDesk`
 - Bundle identifier: `com.serverdesk.app`
-- Version: `0.1.2`, kept identical in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`
+- Version: `0.1.3`, kept identical in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`
 - Brand source: `assets/brand/serverdesk-logo.png`
 - Icon-only crop: `assets/brand/serverdesk-mark-source.png`
 - UI-ready sidebar mark: `src/assets/brand/serverdesk-mark.png`
@@ -110,7 +110,7 @@ Tauri merges the platform file into `src-tauri/tauri.conf.json` automatically. T
 - The binary is installed as `/usr/bin/serverdesk`.
 - The DEB section is `admin`; the RPM release is `1`.
 - Runtime dependencies are the standard Tauri WebKitGTK 4.1 stack. `webkit2gtk-4.1` is available on Ubuntu 22.04 and newer, Debian 12 and newer, and Fedora 39 and newer. Older distributions that only package WebKitGTK 4.0 are not supported by this build.
-- AppImages need FUSE 2 to run normally. On systems without FUSE, use `./ServerDesk_0.1.2_amd64.AppImage --appimage-extract-and-run`.
+- AppImages need FUSE 2 to run normally. On systems without FUSE, use `./ServerDesk_0.1.3_amd64.AppImage --appimage-extract-and-run`.
 
 ## Uninstall and credential cleanup
 
@@ -172,7 +172,7 @@ Verify a signed and notarized build:
 ```bash
 codesign --verify --deep --strict --verbose=2 "ServerDesk.app"
 spctl --assess --type execute --verbose=4 "ServerDesk.app"
-xcrun stapler validate "ServerDesk_0.1.2_universal.dmg"
+xcrun stapler validate "ServerDesk_0.1.3_universal.dmg"
 ```
 
 Without the secrets, the release workflow still builds an unsigned universal DMG. It is suitable for internal testing only and must not be presented as a normal end-user download. The workflow unsets empty signing variables before calling Tauri so a missing certificate is not treated as an empty-import request.
@@ -186,7 +186,7 @@ Windows Authenticode signing is not configured. Unsigned NSIS installers trigger
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` together.
 2. Run `npm run check` and `npm run check:versions`.
 3. Merge the change through `dev`, `production`, and `main`.
-4. Create and push a tag such as `v0.1.2` from `main`.
+4. Create and push a tag such as `v0.1.3` from `main`.
 5. The workflow builds:
    - Ubuntu 22.04: DEB, RPM, and AppImage, plus the signed AppImage updater artifact and `.sig` files, then smoke-tests the release binary in Xvfb against a clean data directory.
    - macOS 15 Intel: universal `.app`, DMG, updater app archive, and `.sig` files, signed and notarized when the Apple secrets exist.
@@ -203,7 +203,7 @@ The release binary supports an internal smoke-test mode. It starts the real Taur
 
 ```bash
 ./src-tauri/target/release/serverdesk --version
-# ServerDesk 0.1.2
+# ServerDesk 0.1.3
 
 smoke_dir="$(mktemp -d)"
 XDG_DATA_HOME="$smoke_dir" SERVERDESK_SMOKE_TEST=1 \
@@ -212,7 +212,7 @@ test -f "$smoke_dir/com.serverdesk.app/serverdesk.sqlite3"
 sqlite3 "$smoke_dir/com.serverdesk.app/serverdesk.sqlite3" 'PRAGMA user_version;'
 ```
 
-Expected output includes `SERVERDESK_SMOKE_WINDOW_PRESENT=1` and schema version `6`. Use `xvfb-run -a` on a headless Linux host.
+Expected output includes `SERVERDESK_SMOKE_WINDOW_PRESENT=1` and schema version `8`. Use `xvfb-run -a` on a headless Linux host.
 
 ### Package content checks
 
@@ -223,7 +223,7 @@ rpm -qlp target/release/bundle/rpm/*.rpm
 rpm -qip target/release/bundle/rpm/*.rpm
 ```
 
-Check that the package installs `/usr/bin/serverdesk`, a desktop entry, and the icon, and that the version matches `0.1.2`.
+Check that the package installs `/usr/bin/serverdesk`, a desktop entry, and the icon, and that the version matches `0.1.3`.
 
 ### Updater artifact checks
 
@@ -251,9 +251,9 @@ secret-tool search --all service com.serverdesk.app
 Tested locally on Fedora Linux 44 x86_64:
 
 - DEB, RPM, and AppImage packages build from this repository with Tauri 2.
-- The release binary launches with a clean `XDG_DATA_HOME`, creates `com.serverdesk.app/serverdesk.sqlite3`, reaches database schema version 6, reports the main window as present, and exits with status 0 through the smoke-test hook. The SQLite file is mode `0600`.
-- The RPM package was extracted to a temporary root and its `/usr/bin/serverdesk` binary passed the same smoke test with schema version 6.
-- The AppImage was run with `--appimage-extract-and-run` and passed the same smoke test with schema version 6.
+- The release binary launches with a clean `XDG_DATA_HOME`, creates `com.serverdesk.app/serverdesk.sqlite3`, reaches database schema version 8, reports the main window as present, and exits with status 0 through the smoke-test hook. The SQLite file is mode `0600`.
+- The RPM package was extracted to a temporary root and its `/usr/bin/serverdesk` binary passed the same smoke test with schema version 8.
+- The AppImage was run with `--appimage-extract-and-run` and passed the same smoke test with schema version 8.
 - Package metadata, version `0.1.0`, desktop entry contents, and icon files were inspected. The packaged 32x32 and 512x512 icon hashes match `src-tauri/icons/32x32.png` and `src-tauri/icons/icon.png`.
 - The ignored OS credential-store round-trip test passed against the local Secret Service.
 - `serverdesk --purge-data` removed two real Secret Service entries (one referenced by SQLite and one referenced only by the credential index), deleted the app-data directory, and exited 0. A second test forced a credential deletion failure and confirmed that the database and index are kept for a retry.
