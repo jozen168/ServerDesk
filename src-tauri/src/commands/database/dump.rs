@@ -64,6 +64,7 @@ pub async fn get_database_dump_tools(
     profile_id: String,
 ) -> Result<DumpToolReport, AppError> {
     let profile = load_profile(database.inner(), &profile_id)?;
+    ensure_remote_dump_profile(&profile)?;
     let info = connections.info(&profile.id).await?;
     let context = DumpServerContext::from_info(&info);
     let remote = SshDumpRemote::new(Arc::clone(manager.inner()));
@@ -89,6 +90,7 @@ pub async fn export_database_dump(
     timeout_ms: Option<u64>,
 ) -> Result<DumpExportResult, AppError> {
     let profile = load_profile(database.inner(), &profile_id)?;
+    ensure_remote_dump_profile(&profile)?;
     let server = load_server(database.inner(), &profile.server_id)?;
     let info = connections.info(&profile.id).await?;
     let password = saved_password(
@@ -150,6 +152,7 @@ pub async fn import_database_dump(
     timeout_ms: Option<u64>,
 ) -> Result<DumpRestoreResult, AppError> {
     let profile = load_profile(database.inner(), &profile_id)?;
+    ensure_remote_dump_profile(&profile)?;
     if profile.read_only {
         return Err(AppError::permission(
             "The database connection profile is read-only; restoring a dump requires a writable connection profile.",
@@ -213,6 +216,7 @@ pub async fn preview_database_restore(
     request: DumpRestorePreviewRequest,
 ) -> Result<DumpRestorePreview, AppError> {
     let profile = load_profile(database.inner(), &profile_id)?;
+    ensure_remote_dump_profile(&profile)?;
     let server = load_server(database.inner(), &profile.server_id)?;
     let info = connections.info(&profile.id).await?;
     let context = DumpServerContext::from_info(&info);
@@ -339,6 +343,18 @@ fn load_server(database: &Database, server_id: &str) -> Result<Server, AppError>
     database
         .get_server(server_id)?
         .ok_or_else(|| AppError::not_found("Server not found."))
+}
+
+fn ensure_remote_dump_profile(profile: &DatabaseConnection) -> Result<(), AppError> {
+    if profile.server_id.is_empty() {
+        return Err(AppError::validation(
+            "Database backups currently require an SSH-tunneled server profile.",
+        )
+        .with_details(
+            "Local direct connections support browsing, SQL, structure, rows, sessions, and CSV workflows. Local dump and restore tooling will be added separately.",
+        ));
+    }
+    Ok(())
 }
 
 /// Verifies that the confirmation echoed by the caller names the stored

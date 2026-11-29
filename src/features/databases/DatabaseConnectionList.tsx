@@ -130,7 +130,7 @@ function DatabaseConnectionList({
       <EmptyState
         icon={<DatabaseIcon className="size-4" aria-hidden="true" />}
         title="No database connections yet"
-        description="Add a MySQL or PostgreSQL profile to open a loopback tunnel through the active server's SSH session."
+        description="Add a MySQL or PostgreSQL profile for a local loopback listener or an SSH-tunneled server database."
         action={
           <Button size="sm" onClick={onAdd} disabled={!isTauriRuntime()}>
             <PlugsIcon className="size-3.5" aria-hidden="true" />
@@ -149,7 +149,7 @@ function DatabaseConnectionList({
             Saved connections
           </h2>
           <p className="text-[11px] text-muted-foreground">
-            {profiles.length} profile{profiles.length === 1 ? "" : "s"} for this server. Passwords
+            {profiles.length} profile{profiles.length === 1 ? "" : "s"} in this workspace. Passwords
             stay in the OS credential store.
           </p>
         </div>
@@ -207,13 +207,21 @@ function DatabaseConnectionList({
                       </dt>
                       <dd
                         className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-foreground"
-                        title={server ? `${server.name} · ${server.host}` : "Unknown server"}
+                        title={
+                          profile.serverId
+                            ? server
+                              ? `${server.name} · ${server.host}`
+                              : "Unknown server"
+                            : "This computer"
+                        }
                       >
                         <HardDrivesIcon
                           className="size-3 shrink-0 text-muted-foreground"
                           aria-hidden="true"
                         />
-                        <span className="truncate">{server?.name ?? "Unknown server"}</span>
+                        <span className="truncate">
+                          {profile.serverId ? (server?.name ?? "Unknown server") : "This computer"}
+                        </span>
                       </dd>
                     </div>
                     <RuntimeStat label="Endpoint" value={endpoint} />
@@ -238,14 +246,18 @@ function DatabaseConnectionList({
                     <RuntimeStat
                       label="Tunnel"
                       value={
-                        tunnel?.state === "active" && tunnel.localPort
-                          ? `127.0.0.1:${tunnel.localPort}`
-                          : tunnelLabel(tunnel)
+                        !profile.serverId
+                          ? "Direct loopback"
+                          : tunnel?.state === "active" && tunnel.localPort
+                            ? `127.0.0.1:${tunnel.localPort}`
+                            : tunnelLabel(tunnel)
                       }
                       title={
-                        tunnel
-                          ? `${tunnel.localHost}:${tunnel.localPort ?? "?"} to ${tunnel.remoteHost}:${tunnel.remotePort}`
-                          : "No loopback tunnel is open."
+                        !profile.serverId
+                          ? "Direct connection to the local database listener."
+                          : tunnel
+                            ? `${tunnel.localHost}:${tunnel.localPort ?? "?"} to ${tunnel.remoteHost}:${tunnel.remotePort}`
+                            : "No loopback tunnel is open."
                       }
                     />
                     <RuntimeStat

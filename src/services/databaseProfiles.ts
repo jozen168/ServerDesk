@@ -32,7 +32,7 @@ export const databaseTunnelCommands = {
 
 export const databaseCapabilityCommand = "get_database_capabilities";
 
-export function listDatabaseProfiles(serverId: string): Promise<DatabaseProfile[]> {
+export function listDatabaseProfiles(serverId: string | null): Promise<DatabaseProfile[]> {
   return invoke<DatabaseProfile[]>(databaseProfileCommands.list, { serverId });
 }
 

@@ -91,7 +91,7 @@ export function databaseProfileFormFromProfile(
 ): DatabaseProfileFormValues {
   return {
     name: profile.name,
-    serverId: profile.serverId || activeServerId || "",
+    serverId: profile.serverId ?? activeServerId ?? "",
     engine: profile.engine,
     host: profile.host,
     port: String(profile.port),
@@ -124,14 +124,15 @@ export function validateDatabaseProfileForm(
     errors.name = "The database profile name contains invalid characters.";
   }
 
-  if (values.serverId.trim().length === 0) {
-    errors.serverId = "Select a server profile.";
-  }
-
   if (host.length === 0) {
     errors.host = "Database host is required.";
   } else if (host.length > MAX_DATABASE_HOST_LENGTH || invalidHostCharacters.test(host)) {
     errors.host = "Enter a valid database hostname or IP address.";
+  } else if (
+    values.serverId.trim().length === 0 &&
+    !["localhost", "127.0.0.1", "::1"].includes(host.toLowerCase())
+  ) {
+    errors.host = "Local connections may use only localhost, 127.0.0.1, or ::1.";
   }
 
   const port = Number(values.port.trim());

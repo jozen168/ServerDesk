@@ -88,7 +88,7 @@ import { dropDatabase, previewDatabaseAction, setActiveDatabase } from "@/servic
 import { useConnectionStore } from "@/stores/connectionStore";
 import { useDatabaseExplorerStore } from "@/stores/databaseExplorerStore";
 import { useDatabaseHealthStore } from "@/stores/databaseHealthStore";
-import { useDatabaseProfileStore } from "@/stores/databaseProfileStore";
+import { LOCAL_DATABASE_PROFILE_KEY, useDatabaseProfileStore } from "@/stores/databaseProfileStore";
 import { useDatabaseQueryStore } from "@/stores/databaseQueryStore";
 import { useDatabaseRowStore } from "@/stores/databaseRowStore";
 import { useDatabaseRowWriteStore } from "@/stores/databaseRowWriteStore";
@@ -209,16 +209,26 @@ function workspaceStateFor({
   serverStatus,
   serverCount,
   activeServer,
+  localProfileStatus,
+  localProfileCount,
 }: {
   serverStatus: string;
   serverCount: number;
   activeServer: ServerProfile | null;
+  localProfileStatus: string;
+  localProfileCount: number;
 }): WorkspaceState {
   if (serverStatus === "loading" && serverCount === 0) {
     return "loading";
   }
   if (serverStatus === "error" && serverCount === 0) {
     return "error";
+  }
+  if (localProfileStatus === "loading" && serverCount === 0) {
+    return "loading";
+  }
+  if (localProfileStatus === "ready" && localProfileCount > 0) {
+    return "ready";
   }
   if (serverCount === 0) {
     return "empty";
@@ -287,7 +297,9 @@ function statusMessage({
       return "No active server selected.";
     default:
       if (!activeServer) {
-        return "No active server selected.";
+        return profiles.length > 0
+          ? `${profiles.length} local connection${profiles.length === 1 ? "" : "s"} ready.`
+          : "Workspace ready. Add a local database connection.";
       }
       if (!sshConnected) {
         return `SSH disconnected from ${activeServer.name}. Profiles can be edited; connect the server to open tunnels.`;
@@ -462,8 +474,20 @@ function DatabaseWorkspaceTopBar({
           </div>
         </div>
         <StatusBadge
-          state={activeServer ? connectionState : "disconnected"}
-          label={activeServer ? sshStateLabel(connectionState) : "No server"}
+          state={
+            activeServer
+              ? connectionState
+              : selectedProfile?.serverId
+                ? "disconnected"
+                : "connected"
+          }
+          label={
+            activeServer
+              ? sshStateLabel(connectionState)
+              : selectedProfile?.serverId
+                ? "No server"
+                : "Local direct"
+          }
         />
         {selectedProfile ? (
           <>
@@ -884,10 +908,23 @@ function DatabaseManagerPage() {
   const sshConnected = connectionState === "connected";
   const activeServerId = activeServer?.id ?? "";
 
-  const profiles = useDatabaseProfileStore(
+  const serverProfiles = useDatabaseProfileStore(
     (state) => state.profiles[activeServerId] ?? EMPTY_PROFILES,
   );
-  const profileStatus = useDatabaseProfileStore((state) => state.status[activeServerId] ?? "idle");
+  const localProfiles = useDatabaseProfileStore(
+    (state) => state.profiles[LOCAL_DATABASE_PROFILE_KEY] ?? EMPTY_PROFILES,
+  );
+  const profiles = useMemo(
+    () => [...serverProfiles, ...localProfiles],
+    [localProfiles, serverProfiles],
+  );
+  const serverProfileStatus = useDatabaseProfileStore(
+    (state) => state.status[activeServerId] ?? "idle",
+  );
+  const localProfileStatus = useDatabaseProfileStore(
+    (state) => state.status[LOCAL_DATABASE_PROFILE_KEY] ?? "idle",
+  );
+  const profileStatus = activeServer ? serverProfileStatus : localProfileStatus;
   const snapshots = useDatabaseProfileStore((state) => state.snapshots);
   const testResults = useDatabaseProfileStore((state) => state.testResults);
   const busy = useDatabaseProfileStore((state) => state.busy);
@@ -943,6 +980,8 @@ function DatabaseManagerPage() {
     serverStatus,
     serverCount: servers.length,
     activeServer,
+    localProfileStatus,
+    localProfileCount: localProfiles.length,
   });
   const activeTab = activeTabId ? (workspaceTabs[activeTabId] ?? null) : null;
   // Profiles are cached per server. An active tab from another server keeps
@@ -1283,6 +1322,12 @@ function DatabaseManagerPage() {
   }, [activeServer, profileStatus, fetchProfiles]);
 
   useEffect(() => {
+    if (localProfileStatus === "idle") {
+      void fetchProfiles(null);
+    }
+  }, [fetchProfiles, localProfileStatus]);
+
+  useEffect(() => {
     if (profiles.length === 0) {
       return;
     }
@@ -1489,9 +1534,13 @@ function DatabaseManagerPage() {
     setNotice(null);
     try {
       await refreshConnectionStates(servers.map((server) => server.id));
+      await fetchProfiles(null);
       if (activeServer) {
         await fetchProfiles(activeServer.id);
-        const currentProfiles = useDatabaseProfileStore.getState().profiles[activeServer.id] ?? [];
+        const currentProfiles = [
+          ...(useDatabaseProfileStore.getState().profiles[activeServer.id] ?? []),
+          ...(useDatabaseProfileStore.getState().profiles[LOCAL_DATABASE_PROFILE_KEY] ?? []),
+        ];
         await Promise.all(currentProfiles.map((profile) => refreshConnectionState(profile.id)));
       }
       const checkedAt = new Date().toLocaleTimeString([], {
@@ -1510,7 +1559,11 @@ function DatabaseManagerPage() {
     openWorkspaceTab(profile);
     const connected = await connectProfile(profile.id);
     if (connected) {
-      setNotice(`Connected to ${profile.name} through the SSH tunnel.`);
+      setNotice(
+        profile.serverId
+          ? `Connected to ${profile.name} through the SSH tunnel.`
+          : `Connected directly to local database ${profile.name}.`,
+      );
     }
   }
 
@@ -1519,7 +1572,11 @@ function DatabaseManagerPage() {
     openWorkspaceTab(profile);
     const connected = await reconnectProfile(profile.id);
     if (connected) {
-      setNotice(`Reconnected ${profile.name} through the SSH tunnel.`);
+      setNotice(
+        profile.serverId
+          ? `Reconnected ${profile.name} through the SSH tunnel.`
+          : `Reconnected directly to local database ${profile.name}.`,
+      );
     }
   }
 
@@ -1527,7 +1584,11 @@ function DatabaseManagerPage() {
     setNotice(null);
     const disconnected = await disconnectProfile(profile.id);
     if (disconnected) {
-      setNotice(`Disconnected ${profile.name}. The loopback tunnel was closed.`);
+      setNotice(
+        profile.serverId
+          ? `Disconnected ${profile.name}. The loopback tunnel was closed.`
+          : `Disconnected local database ${profile.name}.`,
+      );
     }
   }
 
@@ -1780,6 +1841,8 @@ function DatabaseManagerPage() {
             onRetry={() => {
               if (activeServer) {
                 void fetchProfiles(activeServer.id);
+              } else {
+                void fetchProfiles(null);
               }
             }}
             onCreateDatabase={(profile) => setDatabaseAction({ mode: "create", profile })}
@@ -1837,7 +1900,10 @@ function DatabaseManagerPage() {
                           <WorkspaceStatePanel
                             state={workspaceState}
                             error={serverError}
-                            onRetry={() => void fetchServers()}
+                            onRetry={() => {
+                              void fetchServers();
+                              void fetchProfiles(null);
+                            }}
                           />
                         ) : tab.value === "overview" ? (
                           selectedObjectRef && structureProfile ? (

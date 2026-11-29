@@ -8,9 +8,10 @@ setup, least-privilege accounts, TLS choices, and safety guidance are in
 [database-manager.md](database-manager.md).
 
 This slice adds the shared foundation and live SQLx adapters for both MySQL and
-PostgreSQL. Both adapters connect through a loopback tunnel endpoint, enforce
-read-only sessions, discover the server version, and derive capability flags
-from it. The fake adapter remains available for deterministic tests and demos.
+PostgreSQL. Both adapters connect through either a validated local loopback
+endpoint or an SSH tunnel endpoint, enforce read-only sessions, discover the
+server version, and derive capability flags from it. The fake adapter remains
+available for deterministic tests and demos.
 
 ## Boundaries
 

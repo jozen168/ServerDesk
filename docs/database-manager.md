@@ -1,9 +1,9 @@
 # Database Manager: setup and safe use
 
 The Database Manager connects ServerDesk to MySQL, MariaDB, and PostgreSQL
-servers through the SSH profile that is already open. It does not accept a
-direct database connection from this computer and does not install or configure
-a database server.
+through either an existing SSH server profile or a direct loopback connection
+to a database running on this computer. It does not install or configure a
+database server.
 
 This guide covers the first connection, least-privilege database accounts,
 read-only mode, TLS choices, SSH tunnel behavior, destructive-action
@@ -13,9 +13,10 @@ internal command contract, capability matrix, and test fixtures are in
 
 ## What the Database Manager supports
 
-- One saved profile per database connection, attached to an existing server
-  profile.
-- MySQL/MariaDB and PostgreSQL through a loopback-only SSH local-forward tunnel.
+- One saved profile per database connection. A profile can use an SSH tunnel or
+  direct local mode.
+- MySQL/MariaDB and PostgreSQL through a loopback-only SSH local-forward tunnel,
+  or directly through `localhost`, `127.0.0.1`, or `::1`.
 - Read-only profiles, explicit TLS modes, database and schema browsing, table
   structure changes, row editing, SQL, CSV import/export, roles, sessions, and
   SQL dumps.
@@ -23,10 +24,27 @@ internal command contract, capability matrix, and test fixtures are in
   session. ServerDesk does not bundle database client tools or upload a desktop
   client to the server.
 
-ServerDesk does not support direct TCP database connections, local Unix-socket
-connections, or a database server that is unreachable from the SSH server. The
-optional **Socket** profile field is saved as context only; the tunnel still
-forwards TCP to **Host** and **Port**.
+ServerDesk does not support direct TCP connections to remote database hosts.
+Local direct mode is intentionally restricted to loopback addresses. The
+optional **Socket** profile field remains profile context; the initial local
+mode connects over TCP using **Host** and **Port**. Remote SQL dump and restore
+tooling remains available for SSH-tunneled profiles only.
+
+## Local direct mode
+
+Choose **Local database · direct loopback** in the profile dialog. Leave the
+Server field unused and enter the local database's TCP port, username, and
+password. Local profiles can be created, tested, connected, browsed, queried,
+and disconnected without any saved server profile or active SSH session.
+
+The backend validates the host again before the driver connects and accepts
+only `localhost`, `127.0.0.1`, or `::1` (with `localhost` normalized to
+`127.0.0.1`). This prevents a local profile from becoming an accidental remote
+database client. Credentials are stored in the OS credential store just like
+SSH-tunneled profiles. Local dump and restore are explicitly unavailable in
+this first slice because the existing backup workflow runs vendor tools on the
+remote server; use SQL or CSV workflows for local databases until local backup
+tooling is added.
 
 ## Before the first connection
 
@@ -433,7 +451,8 @@ session running under a profile that now says read-only.
 
 ## TLS and SSL mode choices
 
-Every database connection already runs through the SSH tunnel. TLS is a
+For SSH profiles, the database connection runs through the SSH tunnel. For
+local profiles, the driver connects directly to the loopback listener. TLS is a
 separate, optional layer between the database driver and the database server.
 **SSL mode** is saved in the profile and is also passed to the remote dump and
 restore tools.

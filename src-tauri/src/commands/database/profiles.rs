@@ -29,14 +29,17 @@ pub fn list_database_profiles(
     database: State<'_, Database>,
     credentials: State<'_, Arc<dyn CredentialStore>>,
     credential_index: State<'_, CredentialIndex>,
-    server_id: String,
+    server_id: Option<String>,
 ) -> Result<Vec<DatabaseProfile>, AppError> {
-    DatabaseProfileService::new(
+    let service = DatabaseProfileService::new(
         database.inner(),
         credentials.inner().as_ref(),
         credential_index.inner(),
-    )
-    .list(&server_id)
+    );
+    match server_id.as_deref() {
+        Some(server_id) if !server_id.is_empty() => service.list(server_id),
+        _ => service.list_local(),
+    }
 }
 
 #[tauri::command]
@@ -175,7 +178,7 @@ pub async fn test_database_profile_draft(
     profile_id: Option<String>,
 ) -> Result<DatabaseTestResult, AppError> {
     let validated = input.validate()?;
-    if database.get_server(&validated.server_id)?.is_none() {
+    if !validated.server_id.is_empty() && database.get_server(&validated.server_id)?.is_none() {
         return Err(AppError::not_found("Server profile not found."));
     }
 

@@ -33,7 +33,10 @@ impl Database {
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     id,
-                    input.server_id,
+                    input
+                        .server_id
+                        .as_deref()
+                        .filter(|server_id| !server_id.trim().is_empty()),
                     input.project_id,
                     input.category.as_str(),
                     input.operation,

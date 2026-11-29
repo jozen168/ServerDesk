@@ -97,6 +97,12 @@ pub struct DatabaseProfile {
     pub last_used_at: Option<i64>,
 }
 
+impl DatabaseProfile {
+    pub fn is_local(&self) -> bool {
+        self.server_id.is_empty()
+    }
+}
+
 impl From<DatabaseConnection> for DatabaseProfile {
     fn from(profile: DatabaseConnection) -> Self {
         Self {
@@ -163,7 +169,7 @@ impl DatabaseProfileInput {
     /// Validates and normalizes every user-controlled field.
     pub fn validate(&self) -> Result<ValidatedDatabaseProfile, AppError> {
         let server_id = self.server_id.trim().to_string();
-        if server_id.is_empty() || server_id.len() > MAX_DATABASE_SERVER_ID_LENGTH {
+        if server_id.len() > MAX_DATABASE_SERVER_ID_LENGTH {
             return Err(AppError::validation("Select a valid server profile."));
         }
 
@@ -182,7 +188,7 @@ impl DatabaseProfileInput {
             ));
         }
 
-        let host = self.host.trim().to_string();
+        let mut host = self.host.trim().to_string();
         if host.is_empty() {
             return Err(AppError::validation("Database host is required."));
         }
@@ -190,6 +196,17 @@ impl DatabaseProfileInput {
             return Err(AppError::validation(
                 "Enter a valid database hostname or IP address.",
             ));
+        }
+        if server_id.is_empty() {
+            match host.to_ascii_lowercase().as_str() {
+                "localhost" => host = "127.0.0.1".to_string(),
+                "127.0.0.1" | "::1" => {}
+                _ => {
+                    return Err(AppError::validation(
+                        "Local database profiles may connect only to localhost, 127.0.0.1, or ::1.",
+                    ));
+                }
+            }
         }
         if self.port == 0 {
             return Err(AppError::validation(
@@ -312,6 +329,15 @@ impl<'a> DatabaseProfileService<'a> {
         Ok(self
             .database
             .list_database_connections(server_id)?
+            .into_iter()
+            .map(DatabaseProfile::from)
+            .collect())
+    }
+
+    pub fn list_local(&self) -> Result<Vec<DatabaseProfile>, AppError> {
+        Ok(self
+            .database
+            .list_local_database_connections()?
             .into_iter()
             .map(DatabaseProfile::from)
             .collect())
@@ -442,6 +468,9 @@ impl<'a> DatabaseProfileService<'a> {
     }
 
     fn ensure_server_exists(&self, server_id: &str) -> Result<(), AppError> {
+        if server_id.is_empty() {
+            return Ok(());
+        }
         if self.database.get_server(server_id)?.is_none() {
             return Err(AppError::not_found("Server profile not found."));
         }
@@ -759,6 +788,20 @@ mod tests {
             candidate.validate().expect_err("empty password").code,
             ErrorCode::Validation
         );
+    }
+
+    #[test]
+    fn local_profiles_require_a_loopback_host_and_normalize_localhost() {
+        let mut candidate = input();
+        candidate.server_id.clear();
+        candidate.host = "localhost".to_string();
+        let validated = candidate.validate().expect("local loopback profile");
+        assert_eq!(validated.host, "127.0.0.1");
+
+        let mut remote = input();
+        remote.server_id.clear();
+        remote.host = "db.internal".to_string();
+        assert!(remote.validate().is_err());
     }
 
     #[test]

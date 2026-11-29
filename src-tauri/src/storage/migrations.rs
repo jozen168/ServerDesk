@@ -27,6 +27,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0006_database_action_history",
         include_str!("../../../migrations/0006_database_action_history.sql"),
     ),
+    (
+        "0007_local_database_profiles",
+        include_str!("../../../migrations/0007_local_database_profiles.sql"),
+    ),
 ];
 
 pub(crate) fn run_migrations(connection: &mut Connection) -> Result<(), StorageError> {
@@ -89,7 +93,7 @@ mod tests {
 
         run_migrations(&mut connection).expect("upgrade existing database");
 
-        assert_eq!(user_version(&connection), 6);
+        assert_eq!(user_version(&connection), 7);
         let preserved: String = connection
             .query_row(
                 "SELECT category FROM operation_history WHERE id = 'legacy-row'",
@@ -113,6 +117,6 @@ mod tests {
         connection
             .execute_batch(MIGRATIONS[5].1)
             .expect("reapply database action history migration");
-        assert_eq!(user_version(&connection), 6);
+        assert_eq!(user_version(&connection), 7);
     }
 }

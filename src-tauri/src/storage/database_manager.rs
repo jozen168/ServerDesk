@@ -53,7 +53,7 @@ impl Database {
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     id,
-                    input.server_id,
+                    nullable_server_id(&input.server_id),
                     input.name,
                     input.engine.as_str(),
                     input.host,
@@ -91,6 +91,19 @@ impl Database {
             ))?;
             let connections = statement
                 .query_map(params![server_id], row_to_database_connection)?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(connections)
+        })
+    }
+
+    pub fn list_local_database_connections(&self) -> Result<Vec<DatabaseConnection>, StorageError> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(&format!(
+                "SELECT {DATABASE_CONNECTION_COLUMNS} FROM database_connections \
+                 WHERE server_id IS NULL ORDER BY name COLLATE NOCASE, host, port"
+            ))?;
+            let connections = statement
+                .query_map([], row_to_database_connection)?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(connections)
         })
@@ -136,7 +149,7 @@ impl Database {
                     read_only = ?10, ssl_mode = ?11, updated_at = ?12
                  WHERE id = ?13",
                 params![
-                    input.server_id,
+                    nullable_server_id(&input.server_id),
                     input.name,
                     input.engine.as_str(),
                     input.host,
@@ -216,7 +229,7 @@ impl Database {
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     id,
-                    input.server_id,
+                    nullable_server_id(&input.server_id),
                     input.connection_id,
                     input.engine.as_str(),
                     input.database_name,
@@ -265,7 +278,7 @@ impl Database {
             let history = statement
                 .query_map(
                     params![
-                        filter.server_id,
+                        filter.server_id.as_deref().and_then(non_empty),
                         filter.connection_id,
                         result,
                         filter.started_after,
@@ -387,11 +400,13 @@ fn database_connection_name_exists(
     name: &str,
     exclude_id: Option<&str>,
 ) -> Result<bool, StorageError> {
+    let server_id = nullable_server_id(server_id);
     let exists: i64 = match exclude_id {
         Some(id) => connection.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM database_connections
-                WHERE server_id = ?1 AND name = ?2 COLLATE NOCASE AND id <> ?3
+                WHERE (server_id = ?1 OR (server_id IS NULL AND ?1 IS NULL))
+                  AND name = ?2 COLLATE NOCASE AND id <> ?3
             )",
             params![server_id, name, id],
             |row| row.get(0),
@@ -399,7 +414,8 @@ fn database_connection_name_exists(
         None => connection.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM database_connections
-                WHERE server_id = ?1 AND name = ?2 COLLATE NOCASE
+                WHERE (server_id = ?1 OR (server_id IS NULL AND ?1 IS NULL))
+                  AND name = ?2 COLLATE NOCASE
             )",
             params![server_id, name],
             |row| row.get(0),
@@ -407,6 +423,14 @@ fn database_connection_name_exists(
     };
 
     Ok(exists != 0)
+}
+
+fn nullable_server_id(server_id: &str) -> Option<&str> {
+    (!server_id.trim().is_empty()).then_some(server_id)
+}
+
+fn non_empty(value: &str) -> Option<&str> {
+    (!value.trim().is_empty()).then_some(value)
 }
 
 fn get_database_query_history(
@@ -442,7 +466,7 @@ fn get_database_saved_query(
 fn row_to_database_connection(row: &Row<'_>) -> rusqlite::Result<DatabaseConnection> {
     Ok(DatabaseConnection {
         id: row.get(0)?,
-        server_id: row.get(1)?,
+        server_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
         name: row.get(2)?,
         engine: database_engine(row, 3)?,
         host: row.get(4)?,
@@ -467,7 +491,7 @@ fn row_to_database_query_history(row: &Row<'_>) -> rusqlite::Result<DatabaseQuer
 
     Ok(DatabaseQueryHistory {
         id: row.get(0)?,
-        server_id: row.get(1)?,
+        server_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
         connection_id: row.get(2)?,
         engine: database_engine(row, 3)?,
         database_name: row.get(4)?,

@@ -55,7 +55,7 @@ describe("database profile form", () => {
     const errors = validateDatabaseProfileForm({
       ...validForm(),
       name: " ",
-      serverId: "",
+      serverId: "server-1",
       host: "db internal",
       port: "70000",
       socket: "relative.sock",
@@ -64,7 +64,7 @@ describe("database profile form", () => {
     });
 
     expect(errors.name).toBe("Database profile name is required.");
-    expect(errors.serverId).toBe("Select a server profile.");
+    expect(errors.serverId).toBeUndefined();
     expect(errors.host).toBe("Enter a valid database hostname or IP address.");
     expect(errors.port).toBe("Database port must be between 1 and 65535.");
     expect(errors.socket).toBe("The database socket must be an absolute path beginning with /.");
@@ -96,6 +96,16 @@ describe("database profile form", () => {
       sslMode: null,
       password: "fixture-password",
     });
+  });
+
+  it("accepts local loopback profiles and rejects remote hosts", () => {
+    const local = { ...validForm(), serverId: "", host: "localhost" };
+    expect(validateDatabaseProfileForm(local)).toEqual({});
+
+    const remote = { ...validForm(), serverId: "", host: "db.internal" };
+    expect(validateDatabaseProfileForm(remote).host).toBe(
+      "Local connections may use only localhost, 127.0.0.1, or ::1.",
+    );
   });
 
   it("sends a null password when the edit field is left blank", () => {
