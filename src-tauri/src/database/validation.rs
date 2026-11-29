@@ -1,29 +1,27 @@
 //! Shared request validation for live database adapters.
 //!
-//! Both SQLx adapters accept only the loopback endpoint published by an SSH
-//! tunnel and reject malformed input before any driver sees secret material.
+//! Both SQLx adapters accept only a local loopback endpoint, whether it is the
+//! listener published by an SSH tunnel or a local-direct database listener.
+//! Malformed input is rejected before any driver sees secret material.
 
 use super::{errors::DatabaseError, traits::DatabaseConnectRequest};
 
 pub const LOOPBACK_VALIDATION_MESSAGE: &str =
     "Database connections must target a loopback endpoint on the local machine or an SSH tunnel.";
 
-/// Validates endpoint, account, and timeout fields shared by MySQL and
-/// PostgreSQL.
-pub fn validate_connect_request(request: &DatabaseConnectRequest) -> Result<(), DatabaseError> {
-    let host = request.host.trim();
-    if host.is_empty() {
-        return Err(DatabaseError::validation("A database host is required."));
-    }
-    if request.host.as_str() != host
-        || host.chars().any(char::is_control)
-        || host.chars().any(char::is_whitespace)
-    {
-        return Err(DatabaseError::validation("The database host is not valid."));
-    }
-    if !is_loopback_host(host) {
-        return Err(DatabaseError::validation(LOOPBACK_VALIDATION_MESSAGE));
-    }
+/// Validates and canonicalizes endpoint, account, and timeout fields shared by
+/// MySQL and PostgreSQL.
+///
+/// Returning the normalized request is important: validating `localhost` and
+/// then passing the original request to a driver would leave the final network
+/// target implicit. Every adapter uses this return value, so the only accepted
+/// host aliases become an explicit loopback address before a socket opens.
+pub fn validate_connect_request(
+    request: &DatabaseConnectRequest,
+) -> Result<DatabaseConnectRequest, DatabaseError> {
+    let mut normalized = request.clone();
+    normalized.host = normalize_loopback_host(&request.host)?;
+
     if request.port == 0 {
         return Err(DatabaseError::validation(
             "A database port must be between 1 and 65535.",
@@ -56,7 +54,28 @@ pub fn validate_connect_request(request: &DatabaseConnectRequest) -> Result<(), 
         ));
     }
 
-    Ok(())
+    Ok(normalized)
+}
+
+/// Accepts only the loopback names that can safely represent a local-direct
+/// database endpoint. `localhost` is canonicalized so DNS configuration cannot
+/// change where a local profile connects.
+pub fn normalize_loopback_host(host: &str) -> Result<String, DatabaseError> {
+    if host.is_empty() {
+        return Err(DatabaseError::validation("A database host is required."));
+    }
+    if host != host.trim()
+        || host.chars().any(char::is_control)
+        || host.chars().any(char::is_whitespace)
+    {
+        return Err(DatabaseError::validation("The database host is not valid."));
+    }
+
+    match host.to_ascii_lowercase().as_str() {
+        "localhost" | "127.0.0.1" => Ok("127.0.0.1".to_string()),
+        "::1" => Ok("::1".to_string()),
+        _ => Err(DatabaseError::validation(LOOPBACK_VALIDATION_MESSAGE)),
+    }
 }
 
 pub fn is_loopback_host(host: &str) -> bool {
@@ -86,16 +105,32 @@ mod tests {
 
     #[test]
     fn accepts_only_loopback_endpoints() {
-        assert!(validate_connect_request(&request()).is_ok());
+        assert_eq!(
+            validate_connect_request(&request())
+                .expect("valid request")
+                .host,
+            "127.0.0.1"
+        );
 
         let mut loopback = request();
         loopback.host = "::1".to_string();
         assert!(validate_connect_request(&loopback).is_ok());
 
+        let mut localhost = request();
+        localhost.host = "LOCALHOST".to_string();
+        assert_eq!(
+            validate_connect_request(&localhost)
+                .expect("localhost alias")
+                .host,
+            "127.0.0.1"
+        );
+
         for host in [
             "db.internal",
-            "localhost",
             "0.0.0.0",
+            "127.0.0.2",
+            "::",
+            "[::1]",
             "127.0.0.1 ",
             "127.0.0.1\n",
         ] {
@@ -130,6 +165,13 @@ mod tests {
         }
         for host in ["localhost", "127.0.0.2", "::", "0.0.0.0", ""] {
             assert!(!is_loopback_host(host));
+        }
+    }
+
+    #[test]
+    fn normalization_does_not_change_tunnel_loopback_targets() {
+        for host in ["127.0.0.1", "::1"] {
+            assert_eq!(normalize_loopback_host(host).expect("loopback"), host);
         }
     }
 }
