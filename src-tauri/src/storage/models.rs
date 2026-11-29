@@ -301,6 +301,40 @@ impl FromStr for DatabaseEngine {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatabaseConnectionMode {
+    SshTunnel,
+    LocalDirect,
+}
+
+impl DatabaseConnectionMode {
+    pub const ALL: [Self; 2] = [Self::SshTunnel, Self::LocalDirect];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SshTunnel => "ssh_tunnel",
+            Self::LocalDirect => "local_direct",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.as_str() == value)
+    }
+}
+
+impl FromStr for DatabaseConnectionMode {
+    type Err = crate::storage::StorageError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::from_db(value).ok_or_else(|| {
+            crate::storage::StorageError::InvalidValue(format!(
+                "unknown database connection mode: {value}"
+            ))
+        })
+    }
+}
+
 /// Saved connection profile for a database on a ServerDesk server.
 ///
 /// The profile contains only non-secret metadata. `credential_ref` points at a
@@ -310,6 +344,7 @@ impl FromStr for DatabaseEngine {
 pub struct DatabaseConnection {
     pub id: String,
     pub server_id: String,
+    pub connection_mode: DatabaseConnectionMode,
     pub name: String,
     pub engine: DatabaseEngine,
     pub host: String,
@@ -328,6 +363,7 @@ pub struct DatabaseConnection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewDatabaseConnection {
     pub server_id: String,
+    pub connection_mode: DatabaseConnectionMode,
     pub name: String,
     pub engine: DatabaseEngine,
     pub host: String,

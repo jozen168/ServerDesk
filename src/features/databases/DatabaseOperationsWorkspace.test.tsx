@@ -69,6 +69,7 @@ const server: ServerProfile = {
 const profile: DatabaseProfile = {
   id: "profile-1",
   serverId: server.id,
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",

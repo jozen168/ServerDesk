@@ -201,6 +201,7 @@ const connected: ConnectionSnapshot = {
 const profile: DatabaseProfile = {
   id: "profile-1",
   serverId: server.id,
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",
@@ -220,6 +221,7 @@ const localProfile: DatabaseProfile = {
   ...profile,
   id: "profile-local",
   serverId: "",
+  connectionMode: "local_direct",
   name: "Local development",
   host: "localhost",
   port: 5432,
@@ -229,6 +231,7 @@ const localProfile: DatabaseProfile = {
 const analyticsProfile: DatabaseProfile = {
   id: "profile-2",
   serverId: server.id,
+  connectionMode: "ssh_tunnel",
   name: "Analytics",
   engine: "mysql",
   host: "127.0.0.1",

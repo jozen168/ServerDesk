@@ -757,7 +757,9 @@ function DatabaseWorkspaceStatusBar({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {selectedProfile?.serverId ? tunnelSummary(selectedSnapshot?.tunnel) : "Direct local"}
+              {selectedProfile?.connectionMode === "ssh_tunnel"
+                ? tunnelSummary(selectedSnapshot?.tunnel)
+                : "Direct local"}
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -1052,6 +1054,7 @@ function DatabaseManagerPage() {
       ? {
           id: activeTab.profileId,
           serverId: activeTab.serverId,
+          connectionMode: activeTab.serverId ? "ssh_tunnel" : "local_direct",
           name: activeTab.name,
           engine: activeTab.engine,
           host: activeTab.host,

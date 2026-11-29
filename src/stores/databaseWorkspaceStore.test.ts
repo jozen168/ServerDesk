@@ -13,6 +13,7 @@ import type { DatabaseProfile } from "@/types/contracts";
 const primary: DatabaseProfile = {
   id: "profile-primary",
   serverId: "server-1",
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",

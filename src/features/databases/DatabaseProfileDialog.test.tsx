@@ -47,6 +47,7 @@ const server: ServerProfile = {
 const profile: DatabaseProfile = {
   id: "profile-1",
   serverId: server.id,
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",
@@ -324,6 +325,7 @@ describe("DatabaseProfileDialog", () => {
     vi.mocked(createDatabaseProfile).mockImplementation(async (input) => ({
       id: "profile-local",
       serverId: input.serverId,
+      connectionMode: input.connectionMode,
       name: input.name,
       engine: input.engine,
       host: input.host,
@@ -391,6 +393,7 @@ describe("DatabaseProfileDialog", () => {
     vi.mocked(createDatabaseProfile).mockImplementation(async (input) => ({
       id: "profile-mysql",
       serverId: input.serverId,
+      connectionMode: input.connectionMode,
       name: input.name,
       engine: input.engine,
       host: input.host,
@@ -422,6 +425,7 @@ describe("DatabaseProfileDialog", () => {
     await waitFor(() => {
       expect(createDatabaseProfile).toHaveBeenCalledWith({
         serverId: server.id,
+        connectionMode: "ssh_tunnel",
         name: "MySQL app",
         engine: "mysql",
         host: "127.0.0.1",

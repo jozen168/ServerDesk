@@ -74,6 +74,7 @@ const capabilities: DatabaseCapabilities = {
 const primaryProfile: DatabaseProfile = {
   id: "profile-1",
   serverId: "server-1",
+  connectionMode: "ssh_tunnel",
   name: "Primary",
   engine: "postgresql",
   host: "127.0.0.1",

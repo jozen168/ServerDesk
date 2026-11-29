@@ -161,6 +161,7 @@ pub fn cancel_database_sql(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::DatabaseConnectionMode;
     use crate::{
         core::database_history::list_query_history,
         database::{MAX_QUERY_RESULT_LIMIT, MAX_QUERY_TIMEOUT, QueryResultSet, SqlWarningCode},
@@ -203,6 +204,7 @@ mod tests {
         database
             .create_database_connection(&NewDatabaseConnection {
                 server_id: server.id,
+                connection_mode: DatabaseConnectionMode::SshTunnel,
                 name: "Primary".to_string(),
                 engine: DatabaseEngine::Postgresql,
                 host: "127.0.0.1".to_string(),

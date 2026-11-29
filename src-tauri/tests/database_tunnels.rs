@@ -23,7 +23,10 @@ use serverdesk_lib::{
             TunnelTimeouts,
         },
     },
-    storage::{AuthType, Database, DatabaseEngine, NewDatabaseConnection, NewServer},
+    storage::{
+        AuthType, Database, DatabaseConnectionMode, DatabaseEngine, NewDatabaseConnection,
+        NewServer,
+    },
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -694,6 +697,7 @@ async fn profile_deletion_closes_the_tunnel_before_removing_metadata() {
     let profile = database
         .create_database_connection(&NewDatabaseConnection {
             server_id: server.id.clone(),
+            connection_mode: DatabaseConnectionMode::SshTunnel,
             name: "Primary".to_string(),
             engine: DatabaseEngine::Postgresql,
             host: "db.internal".to_string(),

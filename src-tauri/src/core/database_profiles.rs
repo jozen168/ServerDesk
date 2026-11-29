@@ -19,7 +19,10 @@ use crate::{
         CapabilitySnapshot, DatabaseConnectionInfo, DatabaseVersionInfo,
         validation::normalize_loopback_host,
     },
-    storage::{Database, DatabaseConnection, DatabaseEngine, NewDatabaseConnection, StorageError},
+    storage::{
+        Database, DatabaseConnection, DatabaseConnectionMode, DatabaseEngine,
+        NewDatabaseConnection, StorageError,
+    },
 };
 
 pub const MAX_DATABASE_PROFILE_NAME_LENGTH: usize = 80;
@@ -85,6 +88,7 @@ impl DatabaseSslMode {
 pub struct DatabaseProfile {
     pub id: String,
     pub server_id: String,
+    pub connection_mode: DatabaseConnectionMode,
     pub name: String,
     pub engine: DatabaseEngine,
     pub host: String,
@@ -102,7 +106,7 @@ pub struct DatabaseProfile {
 
 impl DatabaseProfile {
     pub fn is_local(&self) -> bool {
-        self.server_id.is_empty()
+        self.connection_mode == DatabaseConnectionMode::LocalDirect
     }
 }
 
@@ -111,6 +115,7 @@ impl From<DatabaseConnection> for DatabaseProfile {
         Self {
             id: profile.id,
             server_id: profile.server_id,
+            connection_mode: profile.connection_mode,
             name: profile.name,
             engine: profile.engine,
             host: profile.host,
@@ -134,6 +139,7 @@ impl From<DatabaseConnection> for DatabaseProfile {
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseProfileInput {
     pub server_id: String,
+    pub connection_mode: DatabaseConnectionMode,
     pub name: String,
     pub engine: DatabaseEngine,
     pub host: String,
@@ -154,6 +160,7 @@ impl fmt::Debug for DatabaseProfileInput {
         formatter
             .debug_struct("DatabaseProfileInput")
             .field("server_id", &self.server_id)
+            .field("connection_mode", &self.connection_mode)
             .field("name", &self.name)
             .field("engine", &self.engine)
             .field("host", &self.host)
@@ -200,8 +207,21 @@ impl DatabaseProfileInput {
                 "Enter a valid database hostname or IP address.",
             ));
         }
-        if server_id.is_empty() {
-            host = normalize_loopback_host(&host).map_err(AppError::from)?;
+        match self.connection_mode {
+            DatabaseConnectionMode::SshTunnel if server_id.is_empty() => {
+                return Err(AppError::validation(
+                    "SSH-tunneled database profiles require a server.",
+                ));
+            }
+            DatabaseConnectionMode::LocalDirect if !server_id.is_empty() => {
+                return Err(AppError::validation(
+                    "Local-direct database profiles cannot reference a server.",
+                ));
+            }
+            DatabaseConnectionMode::LocalDirect => {
+                host = normalize_loopback_host(&host).map_err(AppError::from)?;
+            }
+            DatabaseConnectionMode::SshTunnel => {}
         }
         if self.port == 0 {
             return Err(AppError::validation(
@@ -255,6 +275,7 @@ impl DatabaseProfileInput {
 
         Ok(ValidatedDatabaseProfile {
             server_id,
+            connection_mode: self.connection_mode,
             name,
             engine: self.engine,
             host,
@@ -271,6 +292,7 @@ impl DatabaseProfileInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedDatabaseProfile {
     pub server_id: String,
+    pub connection_mode: DatabaseConnectionMode,
     pub name: String,
     pub engine: DatabaseEngine,
     pub host: String,
@@ -286,6 +308,7 @@ impl ValidatedDatabaseProfile {
     pub fn into_new(self, credential_ref: Option<String>) -> NewDatabaseConnection {
         NewDatabaseConnection {
             server_id: self.server_id,
+            connection_mode: self.connection_mode,
             name: self.name,
             engine: self.engine,
             host: self.host,
@@ -705,6 +728,7 @@ mod tests {
     fn input() -> DatabaseProfileInput {
         DatabaseProfileInput {
             server_id: " server-1 ".to_string(),
+            connection_mode: DatabaseConnectionMode::SshTunnel,
             name: " Primary ".to_string(),
             engine: DatabaseEngine::Postgresql,
             host: " 127.0.0.1 ".to_string(),
@@ -786,9 +810,21 @@ mod tests {
     }
 
     #[test]
+    fn rejects_connection_mode_and_server_scope_mismatches() {
+        let mut local_with_server = input();
+        local_with_server.connection_mode = DatabaseConnectionMode::LocalDirect;
+        assert!(local_with_server.validate().is_err());
+
+        let mut tunnel_without_server = input();
+        tunnel_without_server.server_id.clear();
+        assert!(tunnel_without_server.validate().is_err());
+    }
+
+    #[test]
     fn local_profiles_require_a_loopback_host_and_normalize_localhost() {
         let mut candidate = input();
         candidate.server_id.clear();
+        candidate.connection_mode = DatabaseConnectionMode::LocalDirect;
         candidate.host = "localhost".to_string();
         let validated = candidate.validate().expect("local loopback profile");
         assert_eq!(validated.host, "127.0.0.1");
@@ -805,6 +841,7 @@ mod tests {
         ] {
             let mut remote = input();
             remote.server_id.clear();
+            remote.connection_mode = DatabaseConnectionMode::LocalDirect;
             remote.host = host.to_string();
             assert!(
                 remote.validate().is_err(),
@@ -833,6 +870,7 @@ mod tests {
         let profile = DatabaseConnection {
             id: "profile-1".to_string(),
             server_id: "server-1".to_string(),
+            connection_mode: DatabaseConnectionMode::SshTunnel,
             name: "Primary".to_string(),
             engine: DatabaseEngine::Mysql,
             host: "127.0.0.1".to_string(),

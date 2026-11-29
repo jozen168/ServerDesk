@@ -21,7 +21,7 @@ use crate::{
         ssh::TunnelManager,
     },
     database::{DatabaseConnectionRegistry, DatabasePassword},
-    storage::{Database, DatabaseConnection},
+    storage::{Database, DatabaseConnection, DatabaseConnectionMode},
 };
 
 #[tauri::command]
@@ -100,7 +100,8 @@ pub async fn update_database_profile(
 }
 
 fn connection_details_changed(existing: &DatabaseConnection, updated: &DatabaseConnection) -> bool {
-    existing.server_id != updated.server_id
+    existing.connection_mode != updated.connection_mode
+        || existing.server_id != updated.server_id
         || existing.engine != updated.engine
         || existing.host != updated.host
         || existing.port != updated.port
@@ -178,7 +179,9 @@ pub async fn test_database_profile_draft(
     profile_id: Option<String>,
 ) -> Result<DatabaseTestResult, AppError> {
     let validated = input.validate()?;
-    if !validated.server_id.is_empty() && database.get_server(&validated.server_id)?.is_none() {
+    if validated.connection_mode == DatabaseConnectionMode::SshTunnel
+        && database.get_server(&validated.server_id)?.is_none()
+    {
         return Err(AppError::not_found("Server profile not found."));
     }
 
@@ -205,6 +208,7 @@ pub async fn test_database_profile_draft(
     let profile = DatabaseConnection {
         id,
         server_id: validated.server_id,
+        connection_mode: validated.connection_mode,
         name: validated.name,
         engine: validated.engine,
         host: validated.host,

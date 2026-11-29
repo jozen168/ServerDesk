@@ -31,6 +31,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0007_local_database_profiles",
         include_str!("../../../migrations/0007_local_database_profiles.sql"),
     ),
+    (
+        "0008_database_connection_mode",
+        include_str!("../../../migrations/0008_database_connection_mode.sql"),
+    ),
 ];
 
 pub(crate) fn run_migrations(connection: &mut Connection) -> Result<(), StorageError> {
@@ -91,9 +95,25 @@ mod tests {
             )
             .expect("insert legacy history row");
 
+        connection
+            .execute(
+                "INSERT INTO servers (
+                    id, name, host, port, username, auth_type, tags, created_at, updated_at
+                ) VALUES ('legacy-server', 'Legacy', '198.51.100.10', 22, 'deploy', 'password', '[]', 1, 1)",
+                [],
+            )
+            .expect("insert legacy server");
+        connection
+            .execute(
+                "INSERT INTO database_connections (
+                    id, server_id, name, engine, host, port, username, created_at, updated_at
+                ) VALUES ('legacy-connection', 'legacy-server', 'Primary', 'postgresql', '127.0.0.1', 5432, 'app', 1, 1)",
+                [],
+            )
+            .expect("insert legacy database connection");
         run_migrations(&mut connection).expect("upgrade existing database");
 
-        assert_eq!(user_version(&connection), 7);
+        assert_eq!(user_version(&connection), 8);
         let preserved: String = connection
             .query_row(
                 "SELECT category FROM operation_history WHERE id = 'legacy-row'",
@@ -102,7 +122,14 @@ mod tests {
             )
             .expect("preserved history row");
         assert_eq!(preserved, "service");
-
+        let mode: String = connection
+            .query_row(
+                "SELECT connection_mode FROM database_connections WHERE id = 'legacy-connection'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("migrated database connection");
+        assert_eq!(mode, "ssh_tunnel");
         connection
             .execute(
                 "INSERT INTO operation_history (
@@ -117,6 +144,6 @@ mod tests {
         connection
             .execute_batch(MIGRATIONS[5].1)
             .expect("reapply database action history migration");
-        assert_eq!(user_version(&connection), 7);
+        assert_eq!(user_version(&connection), 8);
     }
 }

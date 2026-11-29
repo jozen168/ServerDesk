@@ -18,7 +18,9 @@ use serverdesk_lib::{
         },
     },
     database::{DatabaseError, DatabaseErrorKind},
-    storage::{AuthType, Database, DatabaseConnection, DatabaseEngine, NewServer},
+    storage::{
+        AuthType, Database, DatabaseConnection, DatabaseConnectionMode, DatabaseEngine, NewServer,
+    },
 };
 
 fn server_input(name: &str) -> NewServer {
@@ -38,6 +40,11 @@ fn server_input(name: &str) -> NewServer {
 fn profile_input(server_id: &str, name: &str) -> DatabaseProfileInput {
     DatabaseProfileInput {
         server_id: server_id.to_string(),
+        connection_mode: if server_id.is_empty() {
+            DatabaseConnectionMode::LocalDirect
+        } else {
+            DatabaseConnectionMode::SshTunnel
+        },
         name: name.to_string(),
         engine: DatabaseEngine::Postgresql,
         host: "127.0.0.1".to_string(),
@@ -72,6 +79,7 @@ fn setup() -> (
 fn camel_case_payloads_deserialize_and_reject_unknown_engines_and_modes() {
     let input: DatabaseProfileInput = serde_json::from_value(json!({
         "serverId": "server-1",
+        "connectionMode": "ssh_tunnel",
         "name": "Primary",
         "engine": "postgresql",
         "host": "127.0.0.1",
@@ -92,16 +100,16 @@ fn camel_case_payloads_deserialize_and_reject_unknown_engines_and_modes() {
 
     for invalid in [
         json!({
-            "serverId": "server-1", "name": "Primary", "engine": "oracle",
+            "serverId": "server-1", "connectionMode": "ssh_tunnel", "name": "Primary", "engine": "oracle",
             "host": "127.0.0.1", "port": 1521, "username": "app", "readOnly": false
         }),
         json!({
-            "serverId": "server-1", "name": "Primary", "engine": "mysql",
+            "serverId": "server-1", "connectionMode": "ssh_tunnel", "name": "Primary", "engine": "mysql",
             "host": "127.0.0.1", "port": 3306, "username": "app", "readOnly": false,
             "sslMode": "sometimes"
         }),
         json!({
-            "serverId": "server-1", "name": "Primary", "engine": "mysql",
+            "serverId": "server-1", "connectionMode": "ssh_tunnel", "name": "Primary", "engine": "mysql",
             "host": "127.0.0.1", "port": 3306, "username": "app", "readOnly": "yes"
         }),
     ] {
@@ -165,6 +173,7 @@ fn profile_crud_coordinates_credentials_and_never_serializes_secrets() {
 
     let serialized = serde_json::to_string(&created).expect("profile json");
     assert!(serialized.contains("\"serverId\""));
+    assert!(serialized.contains("\"connectionMode\":\"ssh_tunnel\""));
     assert!(serialized.contains("\"databaseName\""));
     assert!(serialized.contains("\"hasCredential\":true"));
     assert!(!serialized.contains("credentialRef"));
@@ -461,6 +470,7 @@ fn connection_snapshots_expose_engine_version_read_only_and_typed_errors() {
     let profile = DatabaseConnection {
         id: "profile-1".to_string(),
         server_id: "server-1".to_string(),
+        connection_mode: DatabaseConnectionMode::SshTunnel,
         name: "Primary".to_string(),
         engine: DatabaseEngine::Mysql,
         host: "127.0.0.1".to_string(),
@@ -549,6 +559,7 @@ fn profile_service_does_not_accept_a_credential_reference_from_the_input() {
     let service = DatabaseProfileService::new(&database, &credentials, &index);
     let input: DatabaseProfileInput = serde_json::from_value(json!({
         "serverId": server_id,
+        "connectionMode": "ssh_tunnel",
         "name": "Injected reference",
         "engine": "postgresql",
         "host": "127.0.0.1",

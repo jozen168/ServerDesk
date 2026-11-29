@@ -1,7 +1,8 @@
 use rusqlite::{Connection, params};
 use serverdesk_lib::storage::{
-    AuthType, Database, DatabaseEngine, DatabaseQueryHistoryFilter, DatabaseQueryResult,
-    NewDatabaseConnection, NewDatabaseQueryHistory, NewDatabaseSavedQuery, NewServer, StorageError,
+    AuthType, Database, DatabaseConnectionMode, DatabaseEngine, DatabaseQueryHistoryFilter,
+    DatabaseQueryResult, NewDatabaseConnection, NewDatabaseQueryHistory, NewDatabaseSavedQuery,
+    NewServer, StorageError,
 };
 
 fn server_input(name: &str) -> NewServer {
@@ -30,6 +31,11 @@ fn connection_input(server_id: &str, name: &str, engine: DatabaseEngine) -> NewD
 
     NewDatabaseConnection {
         server_id: server_id.to_string(),
+        connection_mode: if server_id.is_empty() {
+            DatabaseConnectionMode::LocalDirect
+        } else {
+            DatabaseConnectionMode::SshTunnel
+        },
         name: name.to_string(),
         engine,
         host: "127.0.0.1".to_string(),
@@ -157,6 +163,48 @@ fn database_connection_crud_round_trip() {
             .expect("list after delete")
             .len(),
         1
+    );
+}
+
+#[test]
+fn local_direct_connections_round_trip_without_a_server_scope() {
+    let database = Database::in_memory().expect("in-memory database");
+    let mut invalid = connection_input("", "Invalid", DatabaseEngine::Postgresql);
+    invalid.connection_mode = DatabaseConnectionMode::SshTunnel;
+    assert!(
+        database.create_database_connection(&invalid).is_err(),
+        "SQLite must reject an SSH mode without a server"
+    );
+
+    let local = database
+        .create_database_connection(&connection_input("", "Local", DatabaseEngine::Postgresql))
+        .expect("create local connection");
+
+    assert_eq!(local.connection_mode, DatabaseConnectionMode::LocalDirect);
+    assert_eq!(local.server_id, "");
+    assert_eq!(
+        database
+            .list_local_database_connections()
+            .expect("list local connections"),
+        vec![local.clone()]
+    );
+
+    let mut update = connection_input("", "Local renamed", DatabaseEngine::Postgresql);
+    update.host = "localhost".to_string();
+    let updated = database
+        .update_database_connection(&local.id, &update)
+        .expect("update local connection");
+    assert_eq!(updated.connection_mode, DatabaseConnectionMode::LocalDirect);
+    assert_eq!(updated.server_id, "");
+
+    database
+        .delete_database_connection(&updated.id)
+        .expect("delete local connection");
+    assert!(
+        database
+            .list_local_database_connections()
+            .expect("list deleted local connection")
+            .is_empty()
     );
 }
 
@@ -426,7 +474,7 @@ fn query_history_and_snippets_survive_a_restart_with_filters() {
 
     {
         let database = Database::open(&path).expect("reopen database");
-        assert_eq!(database.schema_version().expect("schema version"), 7);
+        assert_eq!(database.schema_version().expect("schema version"), 8);
 
         let connection = database
             .get_database_connection(&connection_id)
@@ -540,8 +588,9 @@ fn database_engine_check_rejects_other_engines() {
     let error = connection
         .execute(
             "INSERT INTO database_connections (
-                id, server_id, name, engine, host, port, username, created_at, updated_at
-            ) VALUES ('raw-connection', 'server-raw', 'Raw', 'sqlite', '127.0.0.1', 3306, 'app', 1, 1)",
+                id, server_id, connection_mode, name, engine, host, port, username,
+                created_at, updated_at
+            ) VALUES ('raw-connection', 'server-raw', 'ssh_tunnel', 'Raw', 'sqlite', '127.0.0.1', 3306, 'app', 1, 1)",
             params![],
         )
         .expect_err("unknown engine must be rejected");

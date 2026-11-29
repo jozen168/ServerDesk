@@ -7,7 +7,7 @@ use crate::{
         AppError,
         ssh::{TunnelManager, TunnelRequest, TunnelSnapshot},
     },
-    storage::Database,
+    storage::{Database, DatabaseConnectionMode},
 };
 
 #[tauri::command]
@@ -19,7 +19,7 @@ pub async fn open_database_tunnel(
     let profile = database
         .get_database_connection(&profile_id)?
         .ok_or_else(|| AppError::not_found("Database profile not found."))?;
-    if profile.server_id.is_empty() {
+    if profile.connection_mode == DatabaseConnectionMode::LocalDirect {
         return Err(AppError::validation(
             "Local direct database profiles do not open SSH tunnels.",
         ));
