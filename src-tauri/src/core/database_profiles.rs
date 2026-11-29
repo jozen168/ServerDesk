@@ -15,7 +15,10 @@ use crate::{
         AppError, credential_index::CredentialIndex, credentials::CredentialStore,
         database_credentials::DatabaseCredentialService, ssh::TunnelSnapshot,
     },
-    database::{CapabilitySnapshot, DatabaseConnectionInfo, DatabaseVersionInfo},
+    database::{
+        CapabilitySnapshot, DatabaseConnectionInfo, DatabaseVersionInfo,
+        validation::normalize_loopback_host,
+    },
     storage::{Database, DatabaseConnection, DatabaseEngine, NewDatabaseConnection, StorageError},
 };
 
@@ -198,15 +201,7 @@ impl DatabaseProfileInput {
             ));
         }
         if server_id.is_empty() {
-            match host.to_ascii_lowercase().as_str() {
-                "localhost" => host = "127.0.0.1".to_string(),
-                "127.0.0.1" | "::1" => {}
-                _ => {
-                    return Err(AppError::validation(
-                        "Local database profiles may connect only to localhost, 127.0.0.1, or ::1.",
-                    ));
-                }
-            }
+            host = normalize_loopback_host(&host).map_err(AppError::from)?;
         }
         if self.port == 0 {
             return Err(AppError::validation(
@@ -798,10 +793,24 @@ mod tests {
         let validated = candidate.validate().expect("local loopback profile");
         assert_eq!(validated.host, "127.0.0.1");
 
-        let mut remote = input();
-        remote.server_id.clear();
-        remote.host = "db.internal".to_string();
-        assert!(remote.validate().is_err());
+        for host in [
+            "10.0.0.8",
+            "192.168.1.20",
+            "8.8.8.8",
+            "0.0.0.0",
+            "127.0.0.2",
+            "::",
+            "db.internal",
+            "localhost.example",
+        ] {
+            let mut remote = input();
+            remote.server_id.clear();
+            remote.host = host.to_string();
+            assert!(
+                remote.validate().is_err(),
+                "local host {host:?} must be rejected"
+            );
+        }
     }
 
     #[test]

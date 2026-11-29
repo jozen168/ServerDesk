@@ -189,8 +189,8 @@ impl PostgresDatabaseAdapter {
         ),
         DatabaseError,
     > {
-        validate_connect_request(request)?;
-        let ssl_mode = ssl_mode(request)?;
+        let request = validate_connect_request(request)?;
+        let ssl_mode = ssl_mode(&request)?;
         let connect_timeout = request.connect_timeout;
 
         let mut options = PgConnectOptions::new()
@@ -638,6 +638,7 @@ impl DatabaseAdapter for PostgresDatabaseAdapter {
         &mut self,
         request: DatabaseConnectRequest,
     ) -> Result<DatabaseConnectionInfo, DatabaseError> {
+        let request = validate_connect_request(&request)?;
         self.operation_timeout = request.connect_timeout.max(Duration::from_secs(1));
 
         // Replacing a live connection must not leave the previous driver
