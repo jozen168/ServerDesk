@@ -720,7 +720,9 @@ function pushConnectionChildren(
     rows.push(
       statusRow(connectionRow, "disconnected", "disconnected", {
         label: "Connection required",
-        detail: `Connect ${profile.name} over SSH to browse databases.`,
+        detail: profile.serverId
+          ? `Connect ${profile.name} over SSH to browse databases.`
+          : `Connect ${profile.name} directly on this computer to browse databases.`,
       }),
     );
     rows.push(
