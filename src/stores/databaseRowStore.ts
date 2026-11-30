@@ -151,18 +151,24 @@ export const useDatabaseRowStore = create<DatabaseRowStore>((set, get) => ({
 
     const result = await cancelTableRows(entry.requestId);
     if (result.cancelled) {
-      set((state) => ({
-        entries: {
-          ...state.entries,
-          [key]: {
-            ...(state.entries[key] ?? idleEntry()),
-            status: "cancelled",
-            requestId: undefined,
-            error: undefined,
-            errorMessage: "The row read was cancelled.",
+      set((state) => {
+        const current = state.entries[key];
+        if (!current || current.requestId !== entry.requestId) {
+          return {};
+        }
+        return {
+          entries: {
+            ...state.entries,
+            [key]: {
+              ...current,
+              status: "cancelled",
+              requestId: undefined,
+              error: undefined,
+              errorMessage: "The row read was cancelled.",
+            },
           },
-        },
-      }));
+        };
+      });
     }
     return result.cancelled;
   },
