@@ -507,6 +507,66 @@ describe("DatabaseExplorerTree", () => {
     expect(onConnectProfile).toHaveBeenCalledWith(primaryProfile);
   });
 
+  it("keeps PostgreSQL and MySQL profiles scoped to their own discovery results", async () => {
+    const user = userEvent.setup();
+    const mysqlProfile: DatabaseProfile = {
+      ...analyticsProfile,
+      name: "MySQL",
+      engine: "mysql",
+      port: 3306,
+    };
+    const mysqlSnapshot: DatabaseConnectionSnapshot = {
+      ...analyticsSnapshot,
+      profileId: mysqlProfile.id,
+      name: mysqlProfile.name,
+      engine: "mysql",
+    };
+    vi.mocked(loadExplorerNode).mockImplementation(async (profileId, node) => {
+      if (node.kind !== "databases") {
+        return payloadForNode(node);
+      }
+      return {
+        nodeKind: "databases",
+        payload: page([
+          {
+            ...appDatabase,
+            name: profileId === mysqlProfile.id ? "mysql_catalog" : "postgres_catalog",
+          },
+        ]),
+      };
+    });
+    render(
+      <Harness
+        profiles={[primaryProfile, mysqlProfile]}
+        snapshots={{
+          [primaryProfile.id]: primarySnapshot,
+          [mysqlProfile.id]: mysqlSnapshot,
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
+    expect(await screen.findByRole("treeitem", { name: /^postgres_catalog/ })).toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: /^mysql_catalog/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("treeitem", { name: /^MySQL/ }));
+    const mysqlCatalog = await screen.findByRole("treeitem", { name: /^mysql_catalog/ });
+    expect(mysqlCatalog).toHaveAttribute(
+      "data-explorer-row-id",
+      expect.stringContaining(mysqlProfile.id),
+    );
+    const postgresCatalog = screen.getByRole("treeitem", { name: /^postgres_catalog/ });
+    expect(postgresCatalog).toHaveAttribute(
+      "data-explorer-row-id",
+      expect.stringContaining(primaryProfile.id),
+    );
+    expect(loadExplorerNode).toHaveBeenCalledWith(
+      mysqlProfile.id,
+      { kind: "databases" },
+      undefined,
+    );
+  });
+
   it("searches loaded branches and keeps their ancestors visible", async () => {
     const user = userEvent.setup();
     render(<Harness />);
