@@ -75,6 +75,73 @@ fn closed_loopback_port() -> u16 {
 }
 
 #[tokio::test]
+async fn live_postgres_lists_all_table_pages_in_the_selected_schema() {
+    let Some(fixture) = LivePostgres::from_env() else {
+        eprintln!("skipping live PostgreSQL integration test: fixture environment is not set");
+        return;
+    };
+    let schema = format!("serverdesk_paging_{}", std::process::id());
+    let options = PgConnectOptions::new()
+        .host(&fixture.host)
+        .port(fixture.port)
+        .username(&fixture.username)
+        .password(&fixture.password)
+        .database(&fixture.database);
+    let mut raw = PgConnection::connect_with(&options)
+        .await
+        .expect("connect to the disposable fixture");
+    // Both identifiers are generated from numeric process and loop IDs only.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA \"{schema}\"")))
+        .execute(&mut raw)
+        .await
+        .expect("create fixture schema");
+    for index in 0..105 {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TABLE \"{schema}\".\"paging_{index:03}\" (id integer)"
+        )))
+        .execute(&mut raw)
+        .await
+        .expect("create fixture table");
+    }
+
+    let mut adapter = PostgresDatabaseAdapter::new();
+    adapter
+        .connect(fixture.request(true))
+        .await
+        .expect("connect");
+    let scope = MetadataScope::new(Some(&fixture.database), Some(&schema)).expect("scope");
+    let first = adapter
+        .list_tables(&scope, PageRequest::new(100, 0))
+        .await
+        .expect("first page");
+    let second = adapter
+        .list_tables(&scope, PageRequest::new(100, 100))
+        .await
+        .expect("second page");
+    let names: std::collections::HashSet<_> = first
+        .items
+        .iter()
+        .chain(second.items.iter())
+        .map(|table| table.name.as_str())
+        .collect();
+    assert_eq!(first.items.len(), 100);
+    assert!(first.has_more);
+    assert_eq!(second.items.len(), 5);
+    assert!(!second.has_more);
+    assert_eq!(names.len(), 105);
+    assert!(names.contains("paging_000"));
+    assert!(names.contains("paging_104"));
+
+    adapter.close().await.expect("disconnect");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA \"{schema}\" CASCADE"
+    )))
+    .execute(&mut raw)
+    .await
+    .expect("remove fixture schema");
+}
+
+#[tokio::test]
 async fn live_postgres_connects_pings_reports_version_and_closes() {
     let Some(fixture) = LivePostgres::from_env() else {
         eprintln!("skipping live PostgreSQL integration test: fixture environment is not set");
