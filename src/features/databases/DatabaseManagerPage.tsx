@@ -1190,12 +1190,19 @@ function DatabaseManagerPage() {
     ],
   );
 
+  // Structure metadata is only rendered in Overview, Structure, and Indexes.
+  // Deferring the four requests until one of those views opens keeps the Data
+  // and SQL paths from competing with unrelated metadata queries.
+  const structureViewActive =
+    activeTab?.activeView === "overview" ||
+    activeTab?.activeView === "structure" ||
+    activeTab?.activeView === "indexes";
   const tableStructure = useDatabaseTableStructure({
     profileId: selectedProfileId,
     database: tableWorkspaceScope.database,
     schema: tableWorkspaceScope.schema,
     table: selectedTableScope?.table ?? null,
-    connected: structureConnected,
+    connected: structureConnected && structureViewActive,
   });
 
   function selectTableByName(
