@@ -75,6 +75,71 @@ fn closed_loopback_port() -> u16 {
 }
 
 #[tokio::test]
+async fn live_mysql_lists_all_table_pages_in_the_selected_database() {
+    let Some(fixture) = LiveMysql::from_env() else {
+        eprintln!("skipping live MySQL integration test: fixture environment is not set");
+        return;
+    };
+    let database = format!("serverdesk_paging_{}", std::process::id());
+    let options = MySqlConnectOptions::new()
+        .host(&fixture.host)
+        .port(fixture.port)
+        .username(&fixture.username)
+        .password(&fixture.password)
+        .database(&fixture.database);
+    let mut raw = MySqlConnection::connect_with(&options)
+        .await
+        .expect("connect to the disposable fixture");
+    // Both identifiers are generated from numeric process and loop IDs only.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE `{database}`")))
+        .execute(&mut raw)
+        .await
+        .expect("create fixture database");
+    for index in 0..105 {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TABLE `{database}`.`paging_{index:03}` (id integer)"
+        )))
+        .execute(&mut raw)
+        .await
+        .expect("create fixture table");
+    }
+
+    let mut adapter = MysqlDatabaseAdapter::new();
+    adapter
+        .connect(fixture.request(true))
+        .await
+        .expect("connect");
+    let scope = MetadataScope::new(Some(&database), None).expect("scope");
+    let first = adapter
+        .list_tables(&scope, PageRequest::new(100, 0))
+        .await
+        .expect("first page");
+    let second = adapter
+        .list_tables(&scope, PageRequest::new(100, 100))
+        .await
+        .expect("second page");
+    let names: std::collections::HashSet<_> = first
+        .items
+        .iter()
+        .chain(second.items.iter())
+        .map(|table| table.name.as_str())
+        .collect();
+    assert_eq!(first.items.len(), 100);
+    assert!(first.has_more);
+    assert_eq!(second.items.len(), 5);
+    assert!(!second.has_more);
+    assert_eq!(names.len(), 105);
+    assert!(names.contains("paging_000"));
+    assert!(names.contains("paging_104"));
+
+    adapter.close().await.expect("disconnect");
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE `{database}`")))
+        .execute(&mut raw)
+        .await
+        .expect("remove fixture database");
+}
+
+#[tokio::test]
 async fn live_mysql_connects_pings_reports_version_and_closes() {
     let Some(fixture) = LiveMysql::from_env() else {
         eprintln!("skipping live MySQL integration test: fixture environment is not set");
