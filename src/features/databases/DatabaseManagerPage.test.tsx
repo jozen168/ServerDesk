@@ -1854,6 +1854,25 @@ describe("DatabaseManagerPage", () => {
     );
   });
 
+  it("defers structure metadata requests until a structure view is opened", async () => {
+    const user = userEvent.setup();
+    useSelectedTable("data");
+    renderPage();
+
+    expect(await screen.findByRole("grid", { name: "Table data for users" })).toBeInTheDocument();
+    expect(listColumns).not.toHaveBeenCalled();
+    expect(listIndexes).not.toHaveBeenCalled();
+    expect(listConstraints).not.toHaveBeenCalled();
+    expect(getTableDependencies).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    expect(await screen.findByRole("region", { name: "Table columns" })).toBeInTheDocument();
+    expect(listColumns).toHaveBeenCalledTimes(1);
+    expect(listIndexes).toHaveBeenCalledTimes(1);
+    expect(listConstraints).toHaveBeenCalledTimes(1);
+    expect(getTableDependencies).toHaveBeenCalledTimes(1);
+  });
+
   it("shows table overview, structure, and indexes for the selected table", async () => {
     const user = userEvent.setup();
     useSelectedTable("overview");
