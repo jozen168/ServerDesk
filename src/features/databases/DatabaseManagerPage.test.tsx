@@ -1430,6 +1430,8 @@ describe("DatabaseManagerPage", () => {
     expect(refreshExplorerNode).toHaveBeenCalledWith(profile.id, { kind: "databases" }, undefined);
     const context = screen.getByLabelText("Selected database and schema");
     expect(within(context).getByText("analytics")).toBeInTheDocument();
+    const explorerKeys = Object.keys(useDatabaseExplorerStore.getState().nodes);
+    expect(explorerKeys.every((key) => !key.startsWith(`${profile.id}::schemas`))).toBe(true);
   });
 
   it("previews DDL and requires confirmation before dropping a database", async () => {

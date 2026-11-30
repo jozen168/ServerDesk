@@ -1531,6 +1531,10 @@ function DatabaseManagerPage() {
       const result = await setActiveDatabase(profile.id, database);
       if (result.verified) {
         selectDatabaseContext(profile, database);
+        // The active database changes the PostgreSQL catalog behind every cached
+        // node, so drop the old tree and row pages before reloading.
+        useDatabaseExplorerStore.getState().resetProfile(profile.id);
+        useDatabaseRowStore.getState().resetProfile(profile.id);
         await refreshConnectionState(profile.id);
         await applyActionResult(result, profile);
       } else {
