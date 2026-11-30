@@ -693,6 +693,14 @@ function DatabaseExplorerRail({
       />
 
       <div className="border-t border-border px-3 py-2">
+        {selection?.engine ? (
+          <p className="mb-1 flex items-center gap-1.5 text-[10px] leading-4 text-muted-foreground">
+            <span className="truncate">
+              {DATABASE_ENGINE_LABELS[selection.engine]} connection
+              {selection.database ? ` · ${selection.database}` : ""}
+            </span>
+          </p>
+        ) : null}
         <p className="text-[10px] leading-4 text-muted-foreground">
           {selection?.kind === "database" && selection.engine === "mysql"
             ? "MySQL does not support renaming a database safely. Create a new database and migrate its data instead."

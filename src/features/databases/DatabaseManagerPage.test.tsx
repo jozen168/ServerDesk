@@ -1378,6 +1378,7 @@ describe("DatabaseManagerPage", () => {
     const context = screen.getByLabelText("Selected database and schema");
     expect(within(context).getByText("app")).toBeInTheDocument();
     expect(within(context).getByText("public")).toBeInTheDocument();
+    expect(screen.getByText("PostgreSQL connection · app")).toBeInTheDocument();
 
     await user.click(await screen.findByRole("treeitem", { name: /^Tables/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^users/ }));
