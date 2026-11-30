@@ -130,6 +130,29 @@ describe("database row store", () => {
     expect(useDatabaseRowStore.getState().entries[key]?.status).toBe("cancelled");
   });
 
+  it("does not cancel a newer read when an older cancellation completes late", async () => {
+    vi.mocked(createDatabaseRowRequestId).mockReturnValueOnce("req-1").mockReturnValueOnce("req-2");
+    const first = deferred<DatabaseRowReadResult>();
+    const second = deferred<DatabaseRowReadResult>();
+    const cancellation = deferred<{ requestId: string; cancelled: boolean }>();
+    vi.mocked(readTableRows).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    vi.mocked(cancelTableRows).mockReturnValueOnce(cancellation.promise);
+
+    const firstRequest = useDatabaseRowStore.getState().loadRows("profile-1", table);
+    const cancelRequest = useDatabaseRowStore.getState().cancelRows("profile-1", table);
+    const secondRequest = useDatabaseRowStore.getState().loadRows("profile-1", table);
+    cancellation.resolve({ requestId: "req-1", cancelled: true });
+    await cancelRequest;
+
+    const key = databaseRowKey("profile-1", table);
+    expect(useDatabaseRowStore.getState().entries[key]?.requestId).toBe("req-2");
+    expect(useDatabaseRowStore.getState().entries[key]?.status).toBe("loading");
+    second.resolve(result("new"));
+    await expect(secondRequest).resolves.toEqual(result("new"));
+    first.resolve(result("old"));
+    await expect(firstRequest).resolves.toBeNull();
+  });
+
   it("clears one table or every table for a disconnected profile", async () => {
     vi.mocked(createDatabaseRowRequestId).mockReturnValueOnce("req-1");
     vi.mocked(readTableRows).mockResolvedValueOnce(result("ann"));
