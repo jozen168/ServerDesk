@@ -1470,6 +1470,13 @@ function DatabaseManagerPage() {
       openWorkspaceTab(profile);
     }
     setWorkspaceSelection(selection.profileId, selection);
+    if (selection.kind === "table") {
+      const currentView =
+        useDatabaseWorkspaceStore.getState().tabs[selection.profileId]?.activeView;
+      if (currentView !== "data" && currentView !== "structure" && currentView !== "indexes") {
+        setWorkspaceView(selection.profileId, "data");
+      }
+    }
   }
 
   async function refreshDatabaseExplorer(profileId: string): Promise<boolean> {

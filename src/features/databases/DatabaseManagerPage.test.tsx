@@ -1354,6 +1354,14 @@ describe("DatabaseManagerPage", () => {
           status: "ready",
           payload: schemasPayload,
         },
+        [databaseExplorerNodeKey(profile.id, {
+          kind: "tables",
+          database: "app",
+          schema: "public",
+        })]: {
+          status: "ready",
+          payload: tablesPayload,
+        },
       },
       error: null,
       commandError: null,
@@ -1370,6 +1378,13 @@ describe("DatabaseManagerPage", () => {
     const context = screen.getByLabelText("Selected database and schema");
     expect(within(context).getByText("app")).toBeInTheDocument();
     expect(within(context).getByText("public")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("treeitem", { name: /^Tables/ }));
+    await user.click(await screen.findByRole("treeitem", { name: /^users/ }));
+    expect(screen.getByRole("tab", { name: "Data" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("grid", { name: "Table data for users" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Structure" }));
+    expect(await screen.findByRole("region", { name: "Table columns" })).toBeInTheDocument();
   });
 
   it("shows the database health overview when a database is selected", async () => {
