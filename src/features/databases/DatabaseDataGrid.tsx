@@ -714,7 +714,14 @@ export function DatabaseDataGrid({
       offset: grid.offset,
       includeExactCount: grid.includeExactCount,
     });
+    const requestId = useDatabaseRowStore.getState().entries[rowKey]?.requestId;
+    return () => {
+      if (requestId) {
+        void cancelRows(profileId, tableRef, requestId).catch(() => undefined);
+      }
+    };
   }, [
+    cancelRows,
     connected,
     grid.filters,
     grid.hiddenColumns,

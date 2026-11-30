@@ -356,6 +356,36 @@ describe("DatabaseDataGrid", () => {
     expect(screen.queryByText("12,000 exact")).not.toBeInTheDocument();
   });
 
+  it("cancels an outstanding row read when the table changes", async () => {
+    vi.mocked(readTableRows).mockImplementationOnce(
+      () => new Promise<DatabaseRowReadResult>(() => {}),
+    );
+    const { rerender } = renderGrid();
+    expect(readTableRows).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <DatabaseDataGrid
+        profileId={profile.id}
+        profileName={profile.name}
+        database="app"
+        schema="public"
+        table="orders"
+        connected
+        readOnly={false}
+        onConnect={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(cancelTableRows).toHaveBeenCalledWith("row-request-1"));
+    await waitFor(() =>
+      expect(readTableRows).toHaveBeenCalledWith(
+        profile.id,
+        expect.objectContaining({ table: "orders" }),
+        expect.anything(),
+        "row-request-2",
+      ),
+    );
+  });
+
   it("pages forward and back on the server without loading the table", async () => {
     const user = userEvent.setup();
     fixture.hasMore = true;

@@ -32,7 +32,11 @@ type DatabaseRowStore = {
     table: DatabaseRowTable,
     options?: DatabaseRowOptions,
   ) => Promise<DatabaseRowReadResult | null>;
-  cancelRows: (profileId: string, table: DatabaseRowTable) => Promise<boolean>;
+  cancelRows: (
+    profileId: string,
+    table: DatabaseRowTable,
+    expectedRequestId?: string,
+  ) => Promise<boolean>;
   clearRows: (profileId: string, table: DatabaseRowTable) => void;
   resetProfile: (profileId: string) => void;
   clearError: (profileId: string, table: DatabaseRowTable) => void;
@@ -142,10 +146,10 @@ export const useDatabaseRowStore = create<DatabaseRowStore>((set, get) => ({
     }
   },
 
-  cancelRows: async (profileId, table) => {
+  cancelRows: async (profileId, table, expectedRequestId) => {
     const key = databaseRowKey(profileId, table);
     const entry = get().entries[key];
-    if (!entry?.requestId) {
+    if (!entry?.requestId || (expectedRequestId && entry.requestId !== expectedRequestId)) {
       return false;
     }
 
