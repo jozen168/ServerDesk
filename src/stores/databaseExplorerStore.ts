@@ -170,9 +170,13 @@ export const useDatabaseExplorerStore = create<DatabaseExplorerStore>((set, get)
       error: null,
       commandError: null,
     }));
+    const pendingEntry = get().nodes[key];
 
     try {
       const payload = await loadExplorerNode(profileId, node, page);
+      if (get().nodes[key] !== pendingEntry) {
+        return null;
+      }
       if (!payloadMatchesNode(node, payload)) {
         throw {
           code: "internal",
@@ -193,6 +197,9 @@ export const useDatabaseExplorerStore = create<DatabaseExplorerStore>((set, get)
       }));
       return payload;
     } catch (error) {
+      if (get().nodes[key] !== pendingEntry) {
+        return null;
+      }
       const commandError = commandErrorFor(error);
       const message = commandError?.message ?? getCommandErrorMessage(error);
       set((state) => ({
@@ -236,12 +243,16 @@ export const useDatabaseExplorerStore = create<DatabaseExplorerStore>((set, get)
         },
       },
     }));
+    const pendingEntry = get().nodes[key];
 
     try {
       const next = await loadExplorerNode(profileId, node, {
         limit: page.limit,
         offset: page.offset + page.items.length,
       });
+      if (get().nodes[key] !== pendingEntry) {
+        return null;
+      }
       if (!payloadMatchesNode(node, next)) {
         throw {
           code: "internal",
@@ -270,6 +281,9 @@ export const useDatabaseExplorerStore = create<DatabaseExplorerStore>((set, get)
       }));
       return merged;
     } catch (error) {
+      if (get().nodes[key] !== pendingEntry) {
+        return null;
+      }
       const commandError = commandErrorFor(error);
       const message = commandError?.message ?? getCommandErrorMessage(error);
       set((state) => ({
@@ -305,9 +319,13 @@ export const useDatabaseExplorerStore = create<DatabaseExplorerStore>((set, get)
       error: null,
       commandError: null,
     }));
+    const pendingEntry = get().nodes[key];
 
     try {
       const payload = await refreshExplorerNode(profileId, node, page);
+      if (get().nodes[key] !== pendingEntry) {
+        return null;
+      }
       if (!payloadMatchesNode(node, payload)) {
         throw {
           code: "internal",
@@ -328,6 +346,9 @@ export const useDatabaseExplorerStore = create<DatabaseExplorerStore>((set, get)
       }));
       return payload;
     } catch (error) {
+      if (get().nodes[key] !== pendingEntry) {
+        return null;
+      }
       const commandError = commandErrorFor(error);
       const message = commandError?.message ?? getCommandErrorMessage(error);
       set((state) => ({

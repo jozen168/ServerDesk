@@ -175,6 +175,50 @@ describe("database explorer store", () => {
     expect(after[tablesKey]?.payload).toEqual(refreshedTables);
   });
 
+  it("ignores a late discovery response after reconnecting a profile", async () => {
+    const first = deferred<DatabaseExplorerNodePayload>();
+    const second = deferred<DatabaseExplorerNodePayload>();
+    vi.mocked(loadExplorerNode)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const store = useDatabaseExplorerStore.getState();
+    const oldRequest = store.loadNode("profile-1", databasesNode);
+    store.resetProfile("profile-1");
+    const newRequest = store.loadNode("profile-1", databasesNode);
+    const freshPayload: DatabaseExplorerNodePayload = {
+      nodeKind: "databases",
+      payload: page([{ ...database, name: "fresh" }]),
+    };
+    second.resolve(freshPayload);
+    await expect(newRequest).resolves.toEqual(freshPayload);
+    first.resolve(databasesPayload);
+    await expect(oldRequest).resolves.toBeNull();
+    expect(
+      useDatabaseExplorerStore.getState().nodes[databaseExplorerNodeKey("profile-1", databasesNode)]
+        ?.payload,
+    ).toEqual(freshPayload);
+  });
+
+  it("does not replace a refreshed list with an older next-page response", async () => {
+    const initial: DatabaseExplorerNodePayload = {
+      nodeKind: "tables",
+      payload: { ...page([table]), hasMore: true },
+    };
+    const next = deferred<DatabaseExplorerNodePayload>();
+    vi.mocked(loadExplorerNode).mockResolvedValueOnce(initial).mockReturnValueOnce(next.promise);
+    vi.mocked(refreshExplorerNode).mockResolvedValueOnce(tablesPayload);
+    const store = useDatabaseExplorerStore.getState();
+    await store.loadNode("profile-1", tablesNode);
+    const oldPage = store.loadMoreNode("profile-1", tablesNode);
+    await store.refreshNode("profile-1", tablesNode);
+    next.resolve({ nodeKind: "tables", payload: page([{ ...table, name: "stale" }]) });
+    await expect(oldPage).resolves.toBeNull();
+    expect(
+      useDatabaseExplorerStore.getState().nodes[databaseExplorerNodeKey("profile-1", tablesNode)]
+        ?.payload,
+    ).toEqual(tablesPayload);
+  });
+
   it("stores typed permission errors on the affected node only", async () => {
     const databasesKey = databaseExplorerNodeKey("profile-1", databasesNode);
     const tablesKey = databaseExplorerNodeKey("profile-1", tablesNode);
