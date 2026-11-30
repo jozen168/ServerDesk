@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -588,6 +588,29 @@ describe("DatabaseExplorerTree", () => {
     const rendered = within(screen.getByRole("tree")).getAllByRole("treeitem");
     expect(rendered.length).toBeLessThan(100);
     expect(screen.queryByRole("treeitem", { name: /^db-299/ })).not.toBeInTheDocument();
+  });
+
+  it("tracks scrolling when the tree appears after an empty state", async () => {
+    const user = userEvent.setup();
+    const largePayload: DatabaseExplorerNodePayload = {
+      nodeKind: "databases",
+      payload: page(
+        Array.from({ length: 300 }, (_, index) => ({
+          ...appDatabase,
+          name: `db-${String(index).padStart(3, "0")}`,
+        })),
+      ),
+    };
+    vi.mocked(loadExplorerNode).mockResolvedValueOnce(largePayload);
+    const { rerender } = render(<Harness profiles={[]} />);
+    rerender(<Harness profiles={[primaryProfile]} />);
+    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
+    expect(await screen.findByRole("treeitem", { name: /^db-000/ })).toBeInTheDocument();
+
+    const tree = screen.getByRole("tree");
+    Object.defineProperty(tree, "clientHeight", { configurable: true, value: 320 });
+    fireEvent.scroll(tree, { target: { scrollTop: 280 * 32 } });
+    expect(await screen.findByRole("treeitem", { name: /^db-280/ })).toBeInTheDocument();
   });
 
   it("shows a loading skeleton while a node is pending", async () => {
