@@ -590,6 +590,48 @@ describe("DatabaseExplorerTree", () => {
     expect(screen.queryByRole("treeitem", { name: /^db-299/ })).not.toBeInTheDocument();
   });
 
+  it("loads a second page of tables through the virtualized tree", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadExplorerNode).mockImplementation(async (_profileId, node, request) => {
+      if (node.kind !== "tables") {
+        return payloadForNode(node);
+      }
+      const offset = request?.offset ?? 0;
+      const count = offset === 0 ? 100 : 5;
+      return {
+        nodeKind: "tables",
+        payload: {
+          items: Array.from({ length: count }, (_, index) => ({
+            ...usersTable,
+            name: `table-${String(offset + index).padStart(3, "0")}`,
+          })),
+          limit: 100,
+          offset,
+          hasMore: offset === 0,
+          total: 105,
+        },
+      };
+    });
+    render(<Harness />);
+    await expandPrimary(user);
+    await user.click(screen.getByRole("treeitem", { name: /^app/ }));
+    await user.click(screen.getByRole("treeitem", { name: /^Schemas/ }));
+    await user.click(await screen.findByRole("treeitem", { name: /^public/ }));
+    await user.click(screen.getByRole("treeitem", { name: /^Tables/ }));
+    expect(await screen.findByRole("treeitem", { name: /^table-000/ })).toBeInTheDocument();
+
+    const tree = screen.getByRole("tree");
+    Object.defineProperty(tree, "clientHeight", { configurable: true, value: 320 });
+    fireEvent.scroll(tree, { target: { scrollTop: 100 * 32 } });
+    await user.click(await screen.findByRole("button", { name: /Load more tables/i }));
+    expect(await screen.findByRole("treeitem", { name: /^table-104/ })).toBeInTheDocument();
+    expect(loadExplorerNode).toHaveBeenCalledWith(
+      primaryProfile.id,
+      { kind: "tables", database: "app", schema: "public" },
+      { limit: 100, offset: 100 },
+    );
+  });
+
   it("tracks scrolling when the tree appears after an empty state", async () => {
     const user = userEvent.setup();
     const largePayload: DatabaseExplorerNodePayload = {
