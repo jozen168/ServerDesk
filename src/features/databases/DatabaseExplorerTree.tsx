@@ -282,6 +282,7 @@ function DatabaseExplorerTree({
   );
 
   const rows = useMemo(() => buildDatabaseExplorerRows(modelInput), [modelInput]);
+  const hasRows = rows.length > 0;
   const searchActive = query.trim().length > 0;
   const navigableRows = useMemo(() => rows.filter((row) => row.selectable), [rows]);
   const selectedId =
@@ -319,7 +320,7 @@ function DatabaseExplorerTree({
       window.removeEventListener("resize", update);
       observer?.disconnect();
     };
-  }, []);
+  }, [hasRows]);
 
   useLayoutEffect(() => {
     if (pendingFocusId.current !== activeFocusId || !activeFocusId) {
