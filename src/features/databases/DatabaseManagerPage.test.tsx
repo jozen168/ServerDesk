@@ -25,6 +25,7 @@ import {
   deleteDatabaseProfile,
   disconnectDatabaseProfile,
   getDatabaseConnectionState,
+  listDatabaseProfiles,
   reconnectDatabaseProfile,
   testDatabaseProfile,
 } from "@/services/databaseProfiles";
@@ -2268,5 +2269,48 @@ describe("DatabaseManagerPage", () => {
       expect(state.tabs[profile.id]?.selection?.database).toBe("app");
     });
     expect(screen.getByRole("tab", { name: "Structure" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("refreshes local connection state when no server is selected", async () => {
+    const user = userEvent.setup();
+    useServerStore.setState({ servers: [], status: "ready", error: null });
+    useDatabaseProfileStore.setState({
+      profiles: { [LOCAL_DATABASE_PROFILE_KEY]: [localProfile] },
+      status: { [LOCAL_DATABASE_PROFILE_KEY]: "ready" },
+      snapshots: { [localProfile.id]: localConnectedSnapshot },
+      connectionStates: { [localProfile.id]: "connected" },
+      testResults: {},
+      busy: {},
+      error: null,
+      commandError: null,
+    });
+    vi.mocked(listDatabaseProfiles).mockResolvedValue([localProfile]);
+    vi.mocked(getDatabaseConnectionState).mockResolvedValue(localConnectedSnapshot);
+    renderPage();
+    await waitFor(() => expect(getDatabaseConnectionState).toHaveBeenCalledWith(localProfile.id));
+    vi.mocked(getDatabaseConnectionState).mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Refresh database connections" }));
+
+    await waitFor(() => expect(getDatabaseConnectionState).toHaveBeenCalledWith(localProfile.id));
+    expect(listDatabaseProfiles).toHaveBeenCalledWith(null);
+  });
+
+  it("shows a local profile load error beside loaded server profiles and retries it", async () => {
+    const user = userEvent.setup();
+    useConnectedServer();
+    useProfileStore({ status: { [server.id]: "ready", [LOCAL_DATABASE_PROFILE_KEY]: "error" } });
+    vi.mocked(listDatabaseProfiles).mockResolvedValue([localProfile]);
+    renderPage();
+
+    expect(screen.getByText("Some connections could not be loaded")).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: /^Primary/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(listDatabaseProfiles).toHaveBeenCalledWith(null));
+    expect(listDatabaseProfiles).not.toHaveBeenCalledWith(server.id);
+    await waitFor(() =>
+      expect(useDatabaseProfileStore.getState().status[LOCAL_DATABASE_PROFILE_KEY]).toBe("ready"),
+    );
   });
 });
