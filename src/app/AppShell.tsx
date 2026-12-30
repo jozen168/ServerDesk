@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { AppErrorBoundary } from "@/components/shared/AppErrorBoundary";
 import { Topbar } from "@/components/layout/Topbar";
 import { useConnectionEvents } from "@/hooks/useConnectionEvents";
 import { useTerminalEvents } from "@/hooks/useTerminalEvents";
@@ -75,7 +76,9 @@ function AppShell() {
           onToggleSidebar={toggleSidebar}
         />
         <main id="main-content" className="mx-auto w-full max-w-[1440px] px-5 py-6 md:px-8 md:py-7">
-          <Outlet />
+          <AppErrorBoundary key={location.pathname} variant="page">
+            <Outlet />
+          </AppErrorBoundary>
         </main>
       </div>
     </div>
