@@ -273,6 +273,7 @@ describe("DatabaseOperationsWorkspace", () => {
     renderWorkspace({ local: true });
 
     expect(await screen.findByText("Local direct mode")).toBeInTheDocument();
+    expect(screen.getByText(/This computer · PostgreSQL · app/)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Import CSV" })).toBeEnabled();
     expect(getDatabaseDumpTools).not.toHaveBeenCalled();
     expect(screen.queryByText("Backup tool detection failed")).not.toBeInTheDocument();

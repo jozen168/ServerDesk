@@ -452,8 +452,8 @@ export function DatabaseOperationsWorkspace({
             {profile.name}
           </p>
           <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-            {server?.name ?? profile.serverId} · {tab.engine === "mysql" ? "MySQL" : "PostgreSQL"} ·{" "}
-            {database ?? "no database selected"}
+            {server?.name ?? (profile.serverId || "This computer")} ·{" "}
+            {tab.engine === "mysql" ? "MySQL" : "PostgreSQL"} · {database ?? "no database selected"}
             {schema ? ` / ${schema}` : ""}
           </p>
         </div>

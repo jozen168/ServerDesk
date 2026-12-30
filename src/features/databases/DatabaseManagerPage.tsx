@@ -239,6 +239,13 @@ function workspaceStateFor({
   return "ready";
 }
 
+function serverDisplayLabel(server: ServerProfile | null, serverId: string): string {
+  if (server) {
+    return `${server.name} (${server.host})`;
+  }
+  return serverId ? "Server profile unavailable" : "This computer";
+}
+
 function sshStateLabel(state: ConnectionState): string {
   switch (state) {
     case "connected":
@@ -841,7 +848,11 @@ function DatabaseWorkspaceTabBar({
                 type="button"
                 onClick={() => onClose(tab.profileId)}
                 aria-label={`Close ${tab.name} workspace tab`}
-                title={`Close ${tab.name}, disconnect its tunnel, and clear its tasks`}
+                title={
+                  tab.serverId
+                    ? `Close ${tab.name}, disconnect its tunnel, and clear its tasks`
+                    : `Close ${tab.name} and clear its tasks`
+                }
                 className="mr-1 grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
               >
                 <XIcon className="size-3" aria-hidden="true" />
@@ -895,7 +906,8 @@ function DatabaseWorkspaceTabHeader({
             {tab.readOnly ? <Badge variant="warning">Read-only</Badge> : null}
           </div>
           <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-            {server?.name ?? tab.serverId} · {formatDatabaseEndpoint(tab.host, tab.port)}
+            {server?.name ?? (tab.serverId || "This computer")} ·{" "}
+            {formatDatabaseEndpoint(tab.host, tab.port)}
           </p>
         </div>
       </div>
@@ -1751,7 +1763,9 @@ function DatabaseManagerPage() {
       await disconnectProfile(profileId);
     }
     setNotice(
-      `${tab.name} workspace closed. ${live ? "Its tunnel and background tasks were closed." : "No live tunnel was open."}`,
+      tab.serverId
+        ? `${tab.name} workspace closed. ${live ? "Its tunnel and background tasks were closed." : "No live tunnel was open."}`
+        : `${tab.name} workspace closed. ${live ? "Its local connection and background tasks were closed." : "No live local connection was open."}`,
     );
   }
 
@@ -1888,7 +1902,10 @@ function DatabaseManagerPage() {
         </Alert>
       ) : null}
 
-      {workspaceState === "ready" && activeServer && !sshConnected ? (
+      {workspaceState === "ready" &&
+      activeServer &&
+      !sshConnected &&
+      (selectedProfile ? Boolean(selectedProfile.serverId) : true) ? (
         <Alert variant="warning">
           <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
           <div className="flex-1">
@@ -2427,9 +2444,7 @@ function DatabaseManagerPage() {
             ? [
                 {
                   label: "Server",
-                  value: dropServer
-                    ? `${dropServer.name} (${dropServer.host})`
-                    : dropTarget.profile.serverId,
+                  value: serverDisplayLabel(dropServer, dropTarget.profile.serverId),
                 },
                 {
                   label: "Engine",
@@ -2477,9 +2492,7 @@ function DatabaseManagerPage() {
                 { label: "Profile", value: deleteTarget.name },
                 {
                   label: "Server",
-                  value: deleteServer
-                    ? `${deleteServer.name} (${deleteServer.host})`
-                    : deleteTarget.serverId,
+                  value: serverDisplayLabel(deleteServer, deleteTarget.serverId),
                 },
                 {
                   label: "Engine",

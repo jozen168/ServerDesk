@@ -2347,4 +2347,32 @@ describe("DatabaseManagerPage", () => {
       screen.getByRole("button", { name: "Open database workspace in fullscreen" }),
     ).toBeInTheDocument();
   });
+
+  it("uses local wording in the header, delete dialog, and disconnected warning", async () => {
+    const user = userEvent.setup();
+    useServerStore.setState({ servers: [server], status: "ready", error: null });
+    useConnectionStore.setState({ connections: {}, busy: {}, error: null });
+    useDatabaseProfileStore.setState({
+      profiles: { [LOCAL_DATABASE_PROFILE_KEY]: [localProfile] },
+      status: { [LOCAL_DATABASE_PROFILE_KEY]: "ready" },
+      snapshots: { [localProfile.id]: localConnectedSnapshot },
+      connectionStates: { [localProfile.id]: "connected" },
+      testResults: {},
+      busy: {},
+      error: null,
+      commandError: null,
+    });
+    renderPage();
+
+    expect(screen.queryByText("SSH session is not connected")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace tab header")).toHaveTextContent(
+      "This computer · localhost:5432",
+    );
+    expect(
+      screen.getByRole("button", { name: "Close Local development workspace tab" }),
+    ).toHaveAttribute("title", "Close Local development and clear its tasks");
+    await user.click(screen.getByRole("button", { name: "Delete Local development" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Local development?" });
+    expect(within(dialog).getByText("This computer")).toBeInTheDocument();
+  });
 });

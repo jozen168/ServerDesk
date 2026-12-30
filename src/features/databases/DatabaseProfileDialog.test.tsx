@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DatabaseProfileDialog } from "@/features/databases/DatabaseProfileDialog";
 import {
@@ -125,13 +126,15 @@ function renderDialog(
   const onOpenChange = vi.fn();
   const onSaved = vi.fn();
   render(
-    <DatabaseProfileDialog
-      servers={options.servers ?? [server]}
-      activeServerId={options.activeServerId === undefined ? server.id : options.activeServerId}
-      profile={editing}
-      onOpenChange={onOpenChange}
-      onSaved={onSaved}
-    />,
+    <MemoryRouter>
+      <DatabaseProfileDialog
+        servers={options.servers ?? [server]}
+        activeServerId={options.activeServerId === undefined ? server.id : options.activeServerId}
+        profile={editing}
+        onOpenChange={onOpenChange}
+        onSaved={onSaved}
+      />
+    </MemoryRouter>,
   );
   return { onOpenChange, onSaved };
 }
@@ -319,6 +322,30 @@ describe("DatabaseProfileDialog", () => {
     await user.click(mode);
     await user.click(await screen.findByRole("option", { name: "Server database · SSH tunnel" }));
     expect(screen.getByLabelText("Server")).not.toBeDisabled();
+  });
+
+  it("explains that SSH mode needs a server and uses local TLS wording in local mode", async () => {
+    const user = userEvent.setup();
+    renderDialog(null, { servers: [], activeServerId: null });
+
+    expect(
+      screen.getByText(
+        "TLS is negotiated between the database driver and the local database server.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Connection type"));
+    await user.click(await screen.findByRole("option", { name: "Server database · SSH tunnel" }));
+
+    const alert = screen
+      .getByText(/Add a server profile before choosing a server database connection/)
+      .closest("p");
+    expect(alert).not.toBeNull();
+    expect(
+      within(alert as HTMLElement).getByRole("link", { name: "Open servers" }),
+    ).toHaveAttribute("href", "/servers");
+    expect(screen.getByLabelText("Connection type")).toHaveTextContent(
+      "Local database · direct loopback",
+    );
   });
 
   it("creates a local profile without an SSH server", async () => {

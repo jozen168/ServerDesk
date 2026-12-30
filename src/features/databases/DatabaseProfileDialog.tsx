@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { FormEvent } from "react";
 import {
   CheckCircleIcon,
@@ -116,6 +117,7 @@ function DatabaseProfileDialog({
   const [pending, setPending] = useState(false);
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
   const [testPending, setTestPending] = useState(false);
+  const [connectionTypeNotice, setConnectionTypeNotice] = useState<string | null>(null);
   const testRequest = useRef(0);
 
   const savedPasswordExists = profile?.hasCredential ?? false;
@@ -385,13 +387,19 @@ function DatabaseProfileDialog({
                   value={localDirect ? "local" : "ssh"}
                   onValueChange={(value) => {
                     if (value === "local") {
+                      setConnectionTypeNotice(null);
                       updateField("serverId", "");
-                    } else {
-                      updateField(
-                        "serverId",
-                        values.serverId || activeServerId || servers[0]?.id || "",
-                      );
+                      return;
                     }
+                    const serverId = values.serverId || activeServerId || servers[0]?.id || "";
+                    if (!serverId) {
+                      setConnectionTypeNotice(
+                        "Add a server profile before choosing a server database connection.",
+                      );
+                      return;
+                    }
+                    setConnectionTypeNotice(null);
+                    updateField("serverId", serverId);
                   }}
                 >
                   <SelectTrigger id="database-profile-connection-mode">
@@ -406,6 +414,15 @@ function DatabaseProfileDialog({
                   Local mode connects only to a database listening on this computer. It does not
                   require an active ServerDesk server session.
                 </p>
+                {connectionTypeNotice ? (
+                  <p role="alert" className="text-[11px] leading-relaxed text-destructive">
+                    {connectionTypeNotice}{" "}
+                    <Link to="/servers" className="underline underline-offset-2">
+                      Open servers
+                    </Link>
+                    .
+                  </p>
+                ) : null}
               </div>
 
               <div className="space-y-2">
@@ -647,8 +664,9 @@ function DatabaseProfileDialog({
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  TLS is negotiated between the database driver and the server inside the SSH
-                  tunnel.
+                  {localDirect
+                    ? "TLS is negotiated between the database driver and the local database server."
+                    : "TLS is negotiated between the database driver and the server inside the SSH tunnel."}
                 </p>
               </div>
 
