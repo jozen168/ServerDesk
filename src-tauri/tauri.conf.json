@@ -23,14 +23,15 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'; form-action 'self'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://localhost:1420 http://localhost:1420 ipc: http://ipc.localhost https://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'; form-action 'self'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
     "publisher": "ServerDesk",
-    "copyright": "Copyright © 2026 ServerDesk contributors",
+    "copyright": "Copyright \u00a9 2026 ServerDesk contributors",
     "homepage": "https://github.com/srosthai/ServerDesk",
     "category": "DeveloperTool",
     "shortDescription": "Manage Linux VPS servers over SSH.",
