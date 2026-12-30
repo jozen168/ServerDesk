@@ -8,6 +8,7 @@ import type {
   DatabaseExplorerNode,
   DatabaseExplorerNodePayload,
   DatabasePage,
+  DatabaseTableSummary,
 } from "@/types/contracts";
 
 export type DatabaseExplorerNodeStatus = "idle" | "loading" | "ready" | "error";
@@ -97,7 +98,10 @@ function appendPage(
         : null;
     case "tables":
       return next.nodeKind === "tables"
-        ? { nodeKind: "tables", payload: mergePage(current.payload, next.payload) }
+        ? {
+            nodeKind: "tables",
+            payload: mergePage(current.payload, withoutListedTables(current.payload, next.payload)),
+          }
         : null;
     case "views":
       return next.nodeKind === "views"
@@ -118,6 +122,21 @@ function appendPage(
     default:
       return null;
   }
+}
+
+/**
+ * Skips objects already listed. Offsets shift when another client creates or
+ * drops an object between two pages, which can return the same object twice.
+ */
+function withoutListedTables(
+  current: DatabasePage<DatabaseTableSummary>,
+  next: DatabasePage<DatabaseTableSummary>,
+): DatabasePage<DatabaseTableSummary> {
+  const listed = new Set(current.items.map((item) => `${item.schema ?? ""}.${item.name}`));
+  return {
+    ...next,
+    items: next.items.filter((item) => !listed.has(`${item.schema ?? ""}.${item.name}`)),
+  };
 }
 
 function firstPage(payload: DatabaseExplorerNodePayload): DatabasePage<unknown> | null {

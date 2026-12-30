@@ -11,6 +11,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    future::Future,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -25,7 +26,7 @@ use crate::storage::DatabaseEngine;
 
 use super::{
     dialect::{Identifier, ParameterizedQuery, SqlValue},
-    errors::DatabaseError,
+    errors::{DatabaseError, DatabaseErrorKind},
     traits::{ColumnIdentity, MetadataValue, TableRef},
 };
 
@@ -1197,6 +1198,43 @@ impl RowQueryControl {
             None => std::future::pending().await,
         }
     }
+}
+
+/// How long a cancelled read may keep running so its session stays usable.
+const CANCELLED_READ_GRACE: Duration = Duration::from_secs(1);
+
+/// Runs one read and reports whether its driver session can be reused.
+///
+/// Dropping a driver future in the middle of a statement leaves the protocol
+/// stream in an unknown state, so an immediate stop would cost the whole
+/// connection. Most page reads finish within milliseconds: a cancelled read is
+/// allowed to finish within [`CANCELLED_READ_GRACE`] and its rows are
+/// discarded. `read` must not observe `control`'s cancellation itself.
+pub(crate) async fn run_cancellable_read<T>(
+    control: &RowQueryControl,
+    read: impl Future<Output = Result<T, DatabaseError>>,
+) -> (Result<T, DatabaseError>, bool) {
+    fn reusable<T>(result: &Result<T, DatabaseError>) -> bool {
+        !matches!(result, Err(error) if error.kind == DatabaseErrorKind::Timeout)
+    }
+
+    tokio::pin!(read);
+    tokio::select! {
+        biased;
+        result = &mut read => {
+            let usable = reusable(&result);
+            return (result, usable);
+        }
+        _ = control.cancelled() => {}
+    }
+    let usable = match tokio::time::timeout(CANCELLED_READ_GRACE, &mut read).await {
+        Ok(result) => reusable(&result),
+        Err(_) => false,
+    };
+    (
+        Err(DatabaseError::cancelled("The row read was cancelled.")),
+        usable,
+    )
 }
 
 /// Validates a caller-generated request id used to cancel one read. Ids are not

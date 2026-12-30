@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getCommandErrorMessage, isCommandError } from "@/lib/errors";
 import { isTauriRuntime } from "@/lib/tauri";
 import {
@@ -83,6 +83,7 @@ export function useDatabaseTableStructure({
   table,
   connected,
 }: TableStructureInput): DatabaseTableStructureState {
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const [reloadToken, setReloadToken] = useState(0);
   const [stored, setStored] = useState<{ key: string } & Resources>({
     key: "",
@@ -99,7 +100,7 @@ export function useDatabaseTableStructure({
     }
 
     let active = true;
-    const updatedAt = Date.now();
+    const connectionId = profileId;
     const ref = { database, schema, table };
 
     function merge<T>(resource: keyof Resources, value: StructureResource<T>): void {
@@ -109,57 +110,31 @@ export function useDatabaseTableStructure({
       }));
     }
 
-    void listColumns(profileId, ref)
-      .then((page) => {
-        if (active) {
-          merge("columns", { status: "ready", data: page.items, updatedAt });
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          merge("columns", { status: "error", error: commandErrorFor(error), updatedAt });
-        }
-      });
+    async function load<T>(resource: keyof Resources, read: () => Promise<T>): Promise<void> {
+      // A selection that changed while this request waited is never sent.
+      if (!active) {
+        return;
+      }
+      let value: StructureResource<T>;
+      try {
+        value = { status: "ready", data: await read(), updatedAt: Date.now() };
+      } catch (error) {
+        value = { status: "error", error: commandErrorFor(error), updatedAt: Date.now() };
+      }
+      if (active) {
+        merge(resource, value);
+      }
+    }
 
-    void listIndexes(profileId, ref)
-      .then((page) => {
-        if (active) {
-          merge("indexes", { status: "ready", data: page.items, updatedAt });
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          merge("indexes", { status: "error", error: commandErrorFor(error), updatedAt });
-        }
-      });
-
-    void listConstraints(profileId, ref)
-      .then((page) => {
-        if (active) {
-          merge("constraints", { status: "ready", data: page.items, updatedAt });
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          merge("constraints", { status: "error", error: commandErrorFor(error), updatedAt });
-        }
-      });
-
-    void getTableDependencies(profileId, ref)
-      .then((dependencies) => {
-        if (active) {
-          merge("dependencies", { status: "ready", data: dependencies, updatedAt });
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          merge("dependencies", {
-            status: "error",
-            error: commandErrorFor(error),
-            updatedAt,
-          });
-        }
-      });
+    // One connection answers one request at a time, so parallel requests only
+    // queue in the backend where they cannot be withdrawn. Queueing here keeps
+    // at most one obsolete request in flight during rapid table switching.
+    queue.current = queue.current.then(async () => {
+      await load("columns", async () => (await listColumns(connectionId, ref)).items);
+      await load("indexes", async () => (await listIndexes(connectionId, ref)).items);
+      await load("constraints", async () => (await listConstraints(connectionId, ref)).items);
+      await load("dependencies", () => getTableDependencies(connectionId, ref));
+    });
 
     return () => {
       active = false;

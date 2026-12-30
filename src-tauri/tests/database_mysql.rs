@@ -1713,3 +1713,132 @@ async fn live_mysql_sql_execution_selects_writes_limits_cancels_times_out_and_ma
     assert_eq!(error.kind, DatabaseErrorKind::Timeout);
     assert!(!adapter.is_connected());
 }
+
+async fn run_sql(adapter: &MysqlDatabaseAdapter, sql: &str) {
+    adapter
+        .execute_query(
+            &QueryRequest::try_new(sql, None).expect("query request"),
+            &QueryControl::default(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{sql}: {error:?}"));
+}
+
+/// Rapid table switching cancels reads. Neither a quick nor a blocked read may
+/// cost the profile its connection.
+#[tokio::test]
+async fn cancelled_row_reads_keep_the_connection_usable() {
+    let Some(fixture) = LiveMysql::from_env() else {
+        eprintln!("skipping live MySQL integration test: fixture environment is not set");
+        return;
+    };
+    let mut owner = MysqlDatabaseAdapter::new();
+    owner.connect(fixture.request(false)).await.expect("owner");
+    run_sql(&owner, "DROP TABLE IF EXISTS serverdesk_cancel_read").await;
+    run_sql(
+        &owner,
+        "CREATE TABLE serverdesk_cancel_read (id INT PRIMARY KEY)",
+    )
+    .await;
+    run_sql(&owner, "INSERT INTO serverdesk_cancel_read VALUES (1)").await;
+
+    let mut reader = MysqlDatabaseAdapter::new();
+    reader
+        .connect(fixture.request(false))
+        .await
+        .expect("reader");
+    let request = RowReadRequest {
+        table: TableRef::new(Some(&fixture.database), None, "serverdesk_cancel_read")
+            .expect("table"),
+        page: RowPageRequest::try_new(10, 0).expect("page"),
+        visible_columns: Vec::new(),
+        sort: Vec::new(),
+        filters: Vec::new(),
+        search: None,
+        include_exact_count: false,
+    };
+    let registry = RowQueryRegistry::default();
+
+    // Cancel at many points of a fast read.
+    for step in 0..30_u64 {
+        let guard = registry.begin("quick").expect("begin");
+        let control = RowQueryControl::new(Duration::from_secs(5), Some(guard.cancellation()));
+        let cancel = async {
+            tokio::time::sleep(Duration::from_micros(step * 150)).await;
+            guard.cancellation().cancel();
+        };
+        let (read, ()) = tokio::join!(reader.read_rows(&request, &control), cancel);
+        if let Err(error) = read {
+            assert_eq!(error.kind, DatabaseErrorKind::Cancelled);
+        }
+    }
+    let page = reader
+        .read_rows(&request, &RowQueryControl::default())
+        .await
+        .expect("read after quick cancellations");
+    assert_eq!(page.rows.len(), 1);
+
+    // A blocked read cannot finish in time, so its session is replaced.
+    let mut blocker = MysqlDatabaseAdapter::new();
+    blocker
+        .connect(fixture.request(false))
+        .await
+        .expect("blocker");
+    run_sql(&blocker, "LOCK TABLES serverdesk_cancel_read WRITE").await;
+    let guard = registry.begin("blocked").expect("begin");
+    let control = RowQueryControl::new(Duration::from_secs(20), Some(guard.cancellation()));
+    let cancel = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        guard.cancellation().cancel();
+    };
+    let started = std::time::Instant::now();
+    let (read, ()) = tokio::join!(reader.read_rows(&request, &control), cancel);
+    assert_eq!(
+        read.expect_err("blocked read").kind,
+        DatabaseErrorKind::Cancelled
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    blocker.close().await.expect("close blocker");
+    let page = reader
+        .read_rows(&request, &RowQueryControl::default())
+        .await
+        .expect("read after an abandoned read");
+    assert_eq!(page.rows.len(), 1);
+
+    run_sql(&owner, "DROP TABLE serverdesk_cancel_read").await;
+    owner.close().await.expect("close owner");
+    reader.close().await.expect("close reader");
+}
+
+#[tokio::test]
+async fn accounts_without_a_password_connect_with_and_without_tls() {
+    let Some(fixture) = LiveMysql::from_env() else {
+        eprintln!("skipping live MySQL integration test: fixture environment is not set");
+        return;
+    };
+    let mut owner = MysqlDatabaseAdapter::new();
+    owner.connect(fixture.request(false)).await.expect("owner");
+    run_sql(&owner, "DROP USER IF EXISTS 'serverdesk_nopass'@'%'").await;
+    run_sql(
+        &owner,
+        "CREATE USER 'serverdesk_nopass'@'%' IDENTIFIED BY ''",
+    )
+    .await;
+
+    for ssl_mode in ["disabled", "preferred"] {
+        let mut request = fixture.request(false);
+        request.username = "serverdesk_nopass".to_string();
+        request.password = DatabasePassword::new("");
+        request.database = None;
+        request.ssl_mode = Some(ssl_mode.to_string());
+        let mut adapter = MysqlDatabaseAdapter::new();
+        adapter
+            .connect(request)
+            .await
+            .unwrap_or_else(|error| panic!("{ssl_mode}: {error:?}"));
+        adapter.close().await.expect("close");
+    }
+
+    run_sql(&owner, "DROP USER 'serverdesk_nopass'@'%'").await;
+    owner.close().await.expect("close owner");
+}

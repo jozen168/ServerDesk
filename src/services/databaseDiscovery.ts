@@ -200,11 +200,14 @@ export function getObjectCounts(
   });
 }
 
+/** Largest page the backend serves, so most schemas list in one request. */
+const EXPLORER_PAGE: DatabaseDiscoveryPage = { limit: 500, offset: 0 };
+
 /** Loads one explorer node; siblings are not requested or cached by the backend. */
 export function loadExplorerNode(
   profileId: string,
   node: DatabaseExplorerNode,
-  page: DatabaseDiscoveryPage = {},
+  page: DatabaseDiscoveryPage = EXPLORER_PAGE,
 ): Promise<DatabaseExplorerNodePayload> {
   return invoke<DatabaseExplorerNodePayload>(databaseDiscoveryCommands.loadNode, {
     profileId,
@@ -217,7 +220,7 @@ export function loadExplorerNode(
 export function refreshExplorerNode(
   profileId: string,
   node: DatabaseExplorerNode,
-  page: DatabaseDiscoveryPage = {},
+  page: DatabaseDiscoveryPage = EXPLORER_PAGE,
 ): Promise<DatabaseExplorerNodePayload> {
   return invoke<DatabaseExplorerNodePayload>(databaseDiscoveryCommands.refreshNode, {
     profileId,

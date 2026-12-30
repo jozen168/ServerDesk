@@ -9,7 +9,7 @@
 
 use std::{
     collections::HashMap,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -49,13 +49,13 @@ use crate::database::{
         ValidatedObjectAction,
     },
     pagination::{Bounded, Page, PageRequest},
-    queries::{QueryControl, QueryExecutionResult, QueryRequest},
+    queries::{QueryControl, QueryExecutionResult, QueryRequest, may_change_session_state},
     roles::{
         PrivilegeGrant, PrivilegeTarget, PrivilegeTargetKind, RoleDdlPlan, RoleGrantData, RoleKind,
         RoleRef, RoleSummary, ValidatedRoleAction,
     },
     row_writes::{RowDeleteRequest, RowInsertRequest, RowUpdateRequest, RowWriteResult},
-    rows::{RowQueryControl, RowReadRequest, RowReadResult},
+    rows::{RowQueryControl, RowReadRequest, RowReadResult, run_cancellable_read},
     sessions::{SessionQuery, SessionSummary, ValidatedSessionAction},
     structure::{StructureDdlPreview, ValidatedStructureAction},
     traits::{
@@ -75,6 +75,11 @@ const DRIVER_FAILURE_MESSAGE: &str = "The database operation failed.";
 pub struct MysqlDatabaseAdapter {
     connection: Mutex<Option<MySqlConnection>>,
     connected: AtomicBool,
+    /// Server-side id of the live session, used to stop an abandoned read.
+    session_id: AtomicU64,
+    /// Set once SQL workspace statements may have left state in the session,
+    /// such as an open transaction. Such a session is never replaced silently.
+    session_has_state: AtomicBool,
     capabilities: DatabaseCapabilities,
     version: Option<DatabaseVersionInfo>,
     current_database: Option<String>,
@@ -94,6 +99,8 @@ impl MysqlDatabaseAdapter {
         Self {
             connection: Mutex::new(None),
             connected: AtomicBool::new(false),
+            session_id: AtomicU64::new(0),
+            session_has_state: AtomicBool::new(false),
             capabilities: DatabaseCapabilities::unknown(DatabaseEngine::Mysql),
             version: None,
             current_database: None,
@@ -130,6 +137,38 @@ impl MysqlDatabaseAdapter {
             return Err(DatabaseError::connection(CONNECTION_LOST_MESSAGE));
         }
         Ok(guard)
+    }
+
+    /// Replaces a session whose read was abandoned, so a cancelled or slow read
+    /// does not disconnect the profile. The abandoned server session is ended
+    /// first, while it still owns its id. If the replacement cannot be opened,
+    /// or the old session may hold user state, the connection is reported lost.
+    async fn replace_abandoned_session(&self, slot: &mut Option<MySqlConnection>) {
+        self.connected.store(false, Ordering::SeqCst);
+        let abandoned = slot.take();
+        if self.session_has_state.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(request) = self.connect_request.as_ref() else {
+            return;
+        };
+        let Ok((mut connection, _, _, session_id)) = Self::open_connection(request).await else {
+            return;
+        };
+        let abandoned_id = self.session_id.load(Ordering::SeqCst);
+        let ended = timeout(
+            self.operation_timeout,
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("KILL {abandoned_id}")))
+                .execute(&mut connection),
+        )
+        .await;
+        drop(abandoned);
+        // A server error leaves the new session usable; a timeout does not.
+        if ended.is_ok() {
+            self.session_id.store(session_id, Ordering::SeqCst);
+            *slot = Some(connection);
+            self.connected.store(true, Ordering::SeqCst);
+        }
     }
 
     fn operation_timeout_error(&self) -> DatabaseError {
@@ -185,7 +224,7 @@ impl MysqlDatabaseAdapter {
     async fn query_version(
         connection: &mut MySqlConnection,
         request_timeout: Duration,
-    ) -> Result<String, DatabaseError> {
+    ) -> Result<(String, u64), DatabaseError> {
         let row = timeout_at(
             tokio::time::Instant::now() + request_timeout,
             sqlx::query(sql::SERVER_VERSION).fetch_one(&mut *connection),
@@ -199,12 +238,20 @@ impl MysqlDatabaseAdapter {
         })?
         .map_err(map_sqlx_error)?;
 
-        decode(&row, "VERSION()")
+        Ok((decode(&row, "version")?, decode(&row, "session_id")?))
     }
 
     async fn open_connection(
         request: &DatabaseConnectRequest,
-    ) -> Result<(MySqlConnection, DatabaseVersionInfo, DatabaseCapabilities), DatabaseError> {
+    ) -> Result<
+        (
+            MySqlConnection,
+            DatabaseVersionInfo,
+            DatabaseCapabilities,
+            u64,
+        ),
+        DatabaseError,
+    > {
         let request = validate_connect_request(request)?;
         let ssl_mode = ssl_mode(&request)?;
         let connect_timeout = request.connect_timeout;
@@ -213,8 +260,13 @@ impl MysqlDatabaseAdapter {
             .host(request.host.trim())
             .port(request.port)
             .username(request.username.trim())
-            .password(request.password.expose_secret())
             .ssl_mode(ssl_mode);
+
+        // An account without a password expects an empty authentication
+        // response. An empty password would be hashed and then rejected.
+        if !request.password.expose_secret().is_empty() {
+            options = options.password(request.password.expose_secret());
+        }
 
         if let Some(database) = request.database.as_deref() {
             options = options.database(database);
@@ -252,13 +304,14 @@ impl MysqlDatabaseAdapter {
             }
         }
 
-        let raw_version = match Self::query_version(&mut connection, connect_timeout).await {
-            Ok(raw_version) => raw_version,
-            Err(error) => {
-                let _ = connection.close().await;
-                return Err(error);
-            }
-        };
+        let (raw_version, session_id) =
+            match Self::query_version(&mut connection, connect_timeout).await {
+                Ok(info) => info,
+                Err(error) => {
+                    let _ = connection.close().await;
+                    return Err(error);
+                }
+            };
         let parsed_version = DatabaseVersion::parse(&raw_version);
         let capabilities =
             DatabaseCapabilities::for_engine(DatabaseEngine::Mysql, Some(&raw_version));
@@ -267,7 +320,7 @@ impl MysqlDatabaseAdapter {
             raw: raw_version,
         };
 
-        Ok((connection, version, capabilities))
+        Ok((connection, version, capabilities, session_id))
     }
 
     fn scope_name(scope: &MetadataScope) -> Result<Option<String>, DatabaseError> {
@@ -601,9 +654,12 @@ impl DatabaseAdapter for MysqlDatabaseAdapter {
         self.connect_request = None;
         self.capabilities = DatabaseCapabilities::unknown(DatabaseEngine::Mysql);
 
-        let (connection, version, capabilities) = Self::open_connection(&request).await?;
+        let (connection, version, capabilities, session_id) =
+            Self::open_connection(&request).await?;
 
         *self.connection.get_mut() = Some(connection);
+        self.session_id.store(session_id, Ordering::SeqCst);
+        self.session_has_state.store(false, Ordering::SeqCst);
         self.version = Some(version.clone());
         self.current_database = request.database.clone();
         self.read_only = request.read_only;
@@ -847,12 +903,15 @@ impl DatabaseAdapter for MysqlDatabaseAdapter {
 
                 // Open the replacement session before closing the old one. A
                 // failed switch leaves the current browsing context usable.
-                let (connection, version, capabilities) = Self::open_connection(&request).await?;
+                let (connection, version, capabilities, session_id) =
+                    Self::open_connection(&request).await?;
                 if let Some(previous) = self.connection.get_mut().take() {
                     let _ = previous.close().await;
                 }
 
                 *self.connection.get_mut() = Some(connection);
+                self.session_id.store(session_id, Ordering::SeqCst);
+                self.session_has_state.store(false, Ordering::SeqCst);
                 self.version = Some(version);
                 self.current_database = request.database.clone();
                 self.capabilities = capabilities;
@@ -1543,6 +1602,9 @@ impl DatabaseAdapter for MysqlDatabaseAdapter {
         self.require_capability(DatabaseAction::RunQuery)?;
         let mut guard = self.live_connection().await?;
         let connection = guard.as_mut().expect("checked above");
+        if may_change_session_state(DatabaseEngine::Mysql, &request.sql) {
+            self.session_has_state.store(true, Ordering::SeqCst);
+        }
         let result =
             engine_queries::execute_query(connection, request, control, self.read_only).await;
 
@@ -1573,23 +1635,17 @@ impl DatabaseAdapter for MysqlDatabaseAdapter {
         }
         let mut guard = self.live_connection().await?;
         let connection = guard.as_mut().expect("checked above");
-        let result = engine_rows::read_rows(connection, request, control, self.read_only)
-            .await
-            .map_err(|error| error.scoped_permission("table", request.table.name.as_str()));
-
-        if matches!(&result, Err(error) if matches!(
-            error.kind,
-            crate::database::DatabaseErrorKind::Cancelled
-                | crate::database::DatabaseErrorKind::Timeout
-        )) {
-            // Dropping a query future can leave the protocol stream in an
-            // unknown state. Close the session instead of risking a later
-            // statement reading leftover packets.
-            self.connected.store(false, Ordering::SeqCst);
-            drop(guard.take());
+        let uncancelled = RowQueryControl::new(control.timeout, None);
+        let (result, session_usable) = run_cancellable_read(
+            control,
+            engine_rows::read_rows(connection, request, &uncancelled, self.read_only),
+        )
+        .await;
+        if !session_usable {
+            self.replace_abandoned_session(&mut guard).await;
         }
 
-        result
+        result.map_err(|error| error.scoped_permission("table", request.table.name.as_str()))
     }
 
     async fn export_csv(

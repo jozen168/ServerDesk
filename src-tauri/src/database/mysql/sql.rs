@@ -6,7 +6,8 @@
 //! their tests can inspect them; Tauri commands and React never receive them.
 
 pub const PING: &str = "SELECT 1";
-pub const SERVER_VERSION: &str = "SELECT VERSION()";
+pub const SERVER_VERSION: &str = "SELECT VERSION() AS version, \
+    CAST(CONNECTION_ID() AS UNSIGNED) AS session_id";
 
 /// Catalog-only size for the active schema. It never reads table rows or runs
 /// statistics maintenance.

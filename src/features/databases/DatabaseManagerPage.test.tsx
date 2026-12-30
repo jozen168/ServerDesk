@@ -9,6 +9,7 @@ import { previewDatabaseAction, dropDatabase, setActiveDatabase } from "@/servic
 import {
   getTableDependencies,
   listColumns,
+  loadExplorerNode,
   listConstraints,
   listIndexes,
   refreshExplorerNode,
@@ -1153,8 +1154,6 @@ describe("DatabaseManagerPage", () => {
 
     expect((await screen.findAllByText("Local machine")).length).toBeGreaterThan(0);
     expect(screen.getByText("Direct connections on this computer")).toBeInTheDocument();
-    expect(screen.getAllByText("Local direct").length).toBeGreaterThan(0);
-    expect(screen.getByText("Local connection")).toBeInTheDocument();
     expect(screen.getByText("Direct local")).toBeInTheDocument();
     expect(screen.getByLabelText("Workspace tab header")).toHaveTextContent(
       /Local development.*localhost:5432/,
@@ -1380,17 +1379,16 @@ describe("DatabaseManagerPage", () => {
     useProfileStore();
     renderPage();
 
-    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^app/ }));
-    await user.click(await screen.findByRole("treeitem", { name: /^Schemas/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^public/ }));
 
     const context = screen.getByLabelText("Selected database and schema");
     expect(within(context).getByText("app")).toBeInTheDocument();
     expect(within(context).getByText("public")).toBeInTheDocument();
-    expect(screen.getByText("PostgreSQL connection · app")).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("Workspace tab header")).getByText("PostgreSQL"),
+    ).toBeInTheDocument();
 
-    await user.click(await screen.findByRole("treeitem", { name: /^Tables/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^users/ }));
     expect(screen.getByRole("tab", { name: "Data" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("grid", { name: "Table data for users" })).toBeInTheDocument();
@@ -1428,7 +1426,6 @@ describe("DatabaseManagerPage", () => {
     useLoadedDatabases();
     renderPage();
 
-    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
     await user.click(await screen.findByRole("button", { name: "Set analytics active" }));
 
     await waitFor(() => {
@@ -1440,8 +1437,10 @@ describe("DatabaseManagerPage", () => {
     expect(refreshExplorerNode).toHaveBeenCalledWith(profile.id, { kind: "databases" }, undefined);
     const context = screen.getByLabelText("Selected database and schema");
     expect(within(context).getByText("analytics")).toBeInTheDocument();
-    const explorerKeys = Object.keys(useDatabaseExplorerStore.getState().nodes);
-    expect(explorerKeys.every((key) => !key.startsWith(`${profile.id}::schemas`))).toBe(true);
+    // Schemas cached for the previous database are read again.
+    await waitFor(() => {
+      expect(loadExplorerNode).toHaveBeenCalledWith(profile.id, { kind: "schemas" }, undefined);
+    });
   });
 
   it("previews DDL and requires confirmation before dropping a database", async () => {
@@ -1458,7 +1457,6 @@ describe("DatabaseManagerPage", () => {
     useLoadedDatabases();
     renderPage();
 
-    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
     await user.click(await screen.findByRole("button", { name: "Drop analytics" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Drop database analytics?" });
@@ -1536,7 +1534,6 @@ describe("DatabaseManagerPage", () => {
     });
     renderPage();
 
-    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^app/ }));
 
     const rename = await screen.findByRole("button", { name: "Rename app" });
@@ -1545,11 +1542,6 @@ describe("DatabaseManagerPage", () => {
       "title",
       expect.stringContaining("MySQL does not support renaming a database safely"),
     );
-    expect(
-      screen.getByText(
-        "MySQL does not support renaming a database safely. Create a new database and migrate its data instead.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it("opens multiple database connections concurrently and shows identity and engine in each tab", async () => {
@@ -1716,7 +1708,6 @@ describe("DatabaseManagerPage", () => {
     });
     renderPage();
 
-    await user.click(screen.getByRole("treeitem", { name: /^Analytics/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^metrics/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^Views/ }));
     await user.click(screen.getByRole("button", { name: "Create views in metrics" }));
@@ -1749,20 +1740,18 @@ describe("DatabaseManagerPage", () => {
     useTwoDatabaseNodes();
     renderPage();
 
-    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^app/ }));
 
     let header = screen.getByLabelText("Workspace tab header");
     expect(within(header).getByText("app")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Open Analytics workspace" }));
-    await user.click(screen.getByRole("treeitem", { name: /^Analytics/ }));
     await user.click(await screen.findByRole("treeitem", { name: /^metrics/ }));
 
     header = screen.getByLabelText("Workspace tab header");
     expect(within(header).getByText("Analytics")).toBeInTheDocument();
-    // MySQL uses the database as its schema, so the context shows it twice.
-    expect(within(header).getAllByText("metrics")).toHaveLength(2);
+    // MySQL uses the database as its schema, so the context shows it once.
+    expect(within(header).getAllByText("metrics")).toHaveLength(1);
 
     await user.click(screen.getByRole("tab", { name: "Primary (PostgreSQL) workspace tab" }));
     header = screen.getByLabelText("Workspace tab header");

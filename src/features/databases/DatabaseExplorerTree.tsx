@@ -34,9 +34,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  activeDatabaseFor,
   buildDatabaseExplorerRows,
   databaseConnectionRowId,
   databaseExplorerSelectionForRow,
+  defaultExpandedRowIds,
   loadedDiscoveryNodes,
   pageRequestForEntry,
   type BuildDatabaseExplorerRowsInput,
@@ -44,6 +46,7 @@ import {
   type DatabaseExplorerSelection,
   type DatabaseObjectGroupKind,
 } from "@/features/databases/databaseExplorerTreeModel";
+import { DATABASE_ENGINE_LABELS } from "@/features/databases/databaseProfileForm";
 import { cn } from "@/lib/utils";
 import { databaseExplorerNodeKey, useDatabaseExplorerStore } from "@/stores/databaseExplorerStore";
 import type { DatabaseConnectionSnapshot, DatabaseProfile } from "@/types/contracts";
@@ -70,6 +73,18 @@ type DatabaseExplorerTreeProps = {
   onRenameDatabase?: (profile: DatabaseProfile, database: string) => void;
   onDropDatabase?: (profile: DatabaseProfile, database: string) => void;
 };
+
+/** The active database of every connected profile, by profile id. */
+function activeDatabases(
+  profiles: DatabaseProfile[],
+  snapshots: Record<string, DatabaseConnectionSnapshot>,
+): Record<string, string> {
+  return Object.fromEntries(
+    profiles
+      .filter((profile) => snapshots[profile.id]?.state === "connected")
+      .map((profile) => [profile.id, activeDatabaseFor(profile, snapshots[profile.id]) ?? ""]),
+  );
+}
 
 const ROW_HEIGHT = 32;
 const OVERSCAN = 8;
@@ -262,7 +277,44 @@ function DatabaseExplorerTree({
   const refreshNode = useDatabaseExplorerStore((state) => state.refreshNode);
 
   const [query, setQuery] = useState("");
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const connectedDatabases = useMemo(
+    () => activeDatabases(profiles, snapshots),
+    [profiles, snapshots],
+  );
+  const [openedDatabases, setOpenedDatabases] = useState(connectedDatabases);
+  // Reopening the page restores the table list of connections already browsed.
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(
+    () =>
+      new Set(
+        profiles
+          .filter(
+            (profile) =>
+              profile.id in connectedDatabases &&
+              nodes[databaseExplorerNodeKey(profile.id, { kind: "databases" })],
+          )
+          .flatMap((profile) => defaultExpandedRowIds(profile, connectedDatabases[profile.id])),
+      ),
+  );
+  // Connecting, or switching the active database, opens its table list.
+  if (openedDatabases !== connectedDatabases) {
+    setOpenedDatabases(connectedDatabases);
+    const opened = profiles.filter(
+      (profile) =>
+        profile.id in connectedDatabases &&
+        connectedDatabases[profile.id] !== openedDatabases[profile.id],
+    );
+    if (opened.length > 0) {
+      setExpandedIds(
+        (current) =>
+          new Set([
+            ...current,
+            ...opened.flatMap((profile) =>
+              defaultExpandedRowIds(profile, connectedDatabases[profile.id]),
+            ),
+          ]),
+      );
+    }
+  }
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [treeRefreshing, setTreeRefreshing] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
@@ -365,6 +417,23 @@ function DatabaseExplorerTree({
     [loadNode, nodes, snapshots],
   );
 
+  // An expanded row can lose or never receive its metadata: it was opened
+  // before the profile connected, or its cache was cleared by a database
+  // switch. Load it instead of showing the loading rows forever.
+  useEffect(() => {
+    rows.forEach((row) => {
+      if (
+        row.discoveryNode &&
+        row.kind !== "status" &&
+        row.kind !== "load-more" &&
+        expandedIds.has(row.id) &&
+        !nodes[databaseExplorerNodeKey(row.profileId, row.discoveryNode)]
+      ) {
+        ensureNode(row);
+      }
+    });
+  }, [ensureNode, expandedIds, nodes, rows]);
+
   const selectRow = useCallback(
     (row: DatabaseExplorerRow) => {
       const nextSelection = databaseExplorerSelectionForRow(row);
@@ -409,6 +478,17 @@ function DatabaseExplorerTree({
       }
     },
     [expandRow, expandedIds, setExpanded],
+  );
+
+  // Selecting an open branch keeps it open; activating it again closes it.
+  const activateRow = useCallback(
+    (row: DatabaseExplorerRow) => {
+      selectRow(row);
+      if (!expandedIds.has(row.id) || row.id === selectedId) {
+        toggleRow(row);
+      }
+    },
+    [expandedIds, selectRow, selectedId, toggleRow],
   );
 
   const focusRow = useCallback((rowId: string) => {
@@ -545,9 +625,10 @@ function DatabaseExplorerTree({
             return;
           }
           event.preventDefault();
-          selectRow(currentRow);
-          if (!searchActive && currentRow.expandable) {
-            toggleRow(currentRow);
+          if (searchActive) {
+            selectRow(currentRow);
+          } else {
+            activateRow(currentRow);
           }
           break;
         }
@@ -556,6 +637,7 @@ function DatabaseExplorerTree({
       }
     },
     [
+      activateRow,
       activeFocusId,
       expandRow,
       focusRow,
@@ -565,7 +647,6 @@ function DatabaseExplorerTree({
       searchActive,
       selectRow,
       setExpanded,
-      toggleRow,
     ],
   );
 
@@ -620,6 +701,23 @@ function DatabaseExplorerTree({
     renderedIndexes.push(focusedIndex);
     renderedIndexes.sort((left, right) => left - right);
   }
+
+  // Reaching the end of a partial list loads the next page, so every object is
+  // reachable by scrolling or searching. A failed page waits for its retry.
+  const nextPageRow = renderedIndexes
+    .map((index) => rows[index])
+    .find(
+      (row) =>
+        row?.kind === "load-more" &&
+        !row.busy &&
+        row.discoveryNode &&
+        !nodes[databaseExplorerNodeKey(row.profileId, row.discoveryNode)]?.loadMoreError,
+    );
+  useEffect(() => {
+    if (nextPageRow) {
+      loadMore(nextPageRow);
+    }
+  }, [loadMore, nextPageRow]);
 
   if (profileStatus === "loading" || (profileStatus === "idle" && profiles.length === 0)) {
     return (
@@ -710,11 +808,11 @@ function DatabaseExplorerTree({
             )}
           </Button>
         </div>
-        <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
-          {searchActive
-            ? "Searching loaded branches. Expand a connection to include more objects."
-            : "Objects load when expanded. Cached nodes refresh in place."}
-        </p>
+        {searchActive ? (
+          <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+            Searching expanded lists. Expand a schema or database to include more objects.
+          </p>
+        ) : null}
       </div>
 
       {profileStatus === "error" ? (
@@ -827,10 +925,7 @@ function DatabaseExplorerTree({
                   data-explorer-row-id={row.id}
                   data-explorer-index={index}
                   title={row.detail ? `${row.label} · ${row.detail}` : row.label}
-                  onClick={() => {
-                    selectRow(row);
-                    toggleRow(row);
-                  }}
+                  onClick={() => activateRow(row)}
                   onFocus={() => setFocusedId(row.id)}
                   className={cn(
                     "group absolute inset-x-0 flex cursor-default items-center gap-1.5 pr-1.5 text-[11px] outline-none select-none",
@@ -844,7 +939,15 @@ function DatabaseExplorerTree({
                     paddingLeft: 6 + Math.max(0, row.level - 1) * 14,
                   }}
                 >
-                  <span className="grid size-3.5 shrink-0 place-items-center">
+                  <span
+                    className="grid size-3.5 shrink-0 place-items-center"
+                    onClick={(event) => {
+                      if (row.expandable) {
+                        event.stopPropagation();
+                        toggleRow(row);
+                      }
+                    }}
+                  >
                     {row.expandable ? (
                       <CaretRightIcon
                         className={cn(
@@ -858,6 +961,11 @@ function DatabaseExplorerTree({
                   </span>
                   <RowIcon row={row} />
                   <span className="min-w-0 flex-1 truncate font-medium">{row.label}</span>
+                  {row.kind === "connection" ? (
+                    <span className="shrink-0 text-[9px] text-muted-foreground">
+                      {DATABASE_ENGINE_LABELS[row.engine]}
+                    </span>
+                  ) : null}
                   {row.system ? (
                     <span className="shrink-0 rounded-sm border border-border px-1 text-[9px] leading-4 text-muted-foreground">
                       system
@@ -870,7 +978,8 @@ function DatabaseExplorerTree({
                   ) : null}
                   {typeof row.count === "number" ? (
                     <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground">
-                      {row.count}
+                      {row.count.toLocaleString()}
+                      {row.countPartial ? "+" : ""}
                     </span>
                   ) : null}
                   {row.kind === "connection" && onCreateDatabase && rowProfile ? (

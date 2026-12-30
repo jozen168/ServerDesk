@@ -8,7 +8,7 @@
 //! errors and connection strings never cross this module boundary.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -48,13 +48,13 @@ use crate::database::{
         TriggerTiming, ValidatedObjectAction,
     },
     pagination::{Bounded, Page, PageRequest},
-    queries::{QueryControl, QueryExecutionResult, QueryRequest},
+    queries::{QueryControl, QueryExecutionResult, QueryRequest, may_change_session_state},
     roles::{
         PrivilegeGrant, PrivilegeTarget, PrivilegeTargetKind, RoleDdlPlan, RoleGrantData, RoleKind,
         RoleRef, RoleSummary, ValidatedRoleAction,
     },
     row_writes::{RowDeleteRequest, RowInsertRequest, RowUpdateRequest, RowWriteResult},
-    rows::{RowQueryControl, RowReadRequest, RowReadResult},
+    rows::{RowQueryControl, RowReadRequest, RowReadResult, run_cancellable_read},
     sessions::{SessionQuery, SessionSummary, ValidatedSessionAction},
     structure::{StructureDdlPreview, ValidatedStructureAction},
     traits::{
@@ -76,6 +76,11 @@ const CROSS_DATABASE_MESSAGE: &str =
 pub struct PostgresDatabaseAdapter {
     connection: Mutex<Option<PgConnection>>,
     connected: AtomicBool,
+    /// Server-side id of the live session, used to stop an abandoned read.
+    session_id: AtomicU64,
+    /// Set once SQL workspace statements may have left state in the session,
+    /// such as an open transaction. Such a session is never replaced silently.
+    session_has_state: AtomicBool,
     capabilities: DatabaseCapabilities,
     version: Option<DatabaseVersionInfo>,
     current_database: Option<String>,
@@ -95,6 +100,8 @@ impl PostgresDatabaseAdapter {
         Self {
             connection: Mutex::new(None),
             connected: AtomicBool::new(false),
+            session_id: AtomicU64::new(0),
+            session_has_state: AtomicBool::new(false),
             capabilities: DatabaseCapabilities::unknown(DatabaseEngine::Postgresql),
             version: None,
             current_database: None,
@@ -132,6 +139,39 @@ impl PostgresDatabaseAdapter {
         Ok(guard)
     }
 
+    /// Replaces a session whose read was abandoned, so a cancelled or slow read
+    /// does not disconnect the profile. The abandoned server session is ended
+    /// first, while it still owns its id. If the replacement cannot be opened,
+    /// or the old session may hold user state, the connection is reported lost.
+    async fn replace_abandoned_session(&self, slot: &mut Option<PgConnection>) {
+        self.connected.store(false, Ordering::SeqCst);
+        let abandoned = slot.take();
+        if self.session_has_state.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(request) = self.connect_request.as_ref() else {
+            return;
+        };
+        let Ok((mut connection, _, _, _, session_id)) = Self::open_connection(request).await else {
+            return;
+        };
+        let abandoned_id = self.session_id.load(Ordering::SeqCst);
+        let ended = timeout(
+            self.operation_timeout,
+            sqlx::query("SELECT pg_catalog.pg_terminate_backend($1)")
+                .bind(i32::try_from(abandoned_id).unwrap_or_default())
+                .execute(&mut connection),
+        )
+        .await;
+        drop(abandoned);
+        // A server error leaves the new session usable; a timeout does not.
+        if ended.is_ok() {
+            self.session_id.store(session_id, Ordering::SeqCst);
+            *slot = Some(connection);
+            self.connected.store(true, Ordering::SeqCst);
+        }
+    }
+
     fn operation_timeout_error(&self) -> DatabaseError {
         DatabaseError::timeout(format!(
             "The database did not respond within {} seconds.",
@@ -158,7 +198,7 @@ impl PostgresDatabaseAdapter {
     async fn query_server_info(
         connection: &mut PgConnection,
         request_timeout: Duration,
-    ) -> Result<(String, String), DatabaseError> {
+    ) -> Result<(String, String, u64), DatabaseError> {
         let row = timeout_at(
             tokio::time::Instant::now() + request_timeout,
             sqlx::query(sql::SERVER_INFO).fetch_one(&mut *connection),
@@ -172,7 +212,12 @@ impl PostgresDatabaseAdapter {
         })?
         .map_err(map_sqlx_error)?;
 
-        Ok((decode(&row, "version")?, decode(&row, "database_name")?))
+        let session_id: i32 = decode(&row, "session_id")?;
+        Ok((
+            decode(&row, "version")?,
+            decode(&row, "database_name")?,
+            u64::try_from(session_id).unwrap_or_default(),
+        ))
     }
 
     /// Opens one authenticated read-only or read-write session and reads the
@@ -186,6 +231,7 @@ impl PostgresDatabaseAdapter {
             DatabaseVersionInfo,
             String,
             DatabaseCapabilities,
+            u64,
         ),
         DatabaseError,
     > {
@@ -236,7 +282,7 @@ impl PostgresDatabaseAdapter {
             }
         }
 
-        let (raw_version, current_database) =
+        let (raw_version, current_database, session_id) =
             match Self::query_server_info(&mut connection, connect_timeout).await {
                 Ok(info) => info,
                 Err(error) => {
@@ -252,7 +298,13 @@ impl PostgresDatabaseAdapter {
             raw: raw_version,
         };
 
-        Ok((connection, version, current_database, capabilities))
+        Ok((
+            connection,
+            version,
+            current_database,
+            capabilities,
+            session_id,
+        ))
     }
 
     fn connection_info(&self) -> Result<DatabaseConnectionInfo, DatabaseError> {
@@ -653,10 +705,12 @@ impl DatabaseAdapter for PostgresDatabaseAdapter {
         self.connect_request = None;
         self.capabilities = DatabaseCapabilities::unknown(DatabaseEngine::Postgresql);
 
-        let (connection, version, current_database, capabilities) =
+        let (connection, version, current_database, capabilities, session_id) =
             Self::open_connection(&request).await?;
 
         *self.connection.get_mut() = Some(connection);
+        self.session_id.store(session_id, Ordering::SeqCst);
+        self.session_has_state.store(false, Ordering::SeqCst);
         self.version = Some(version.clone());
         self.current_database = Some(current_database.clone());
         self.read_only = request.read_only;
@@ -914,13 +968,15 @@ impl DatabaseAdapter for PostgresDatabaseAdapter {
 
                 // Open the replacement session before closing the old one. A
                 // failed switch leaves the current browsing context usable.
-                let (connection, version, current_database, capabilities) =
+                let (connection, version, current_database, capabilities, session_id) =
                     Self::open_connection(&request).await?;
                 if let Some(previous) = self.connection.get_mut().take() {
                     let _ = previous.close().await;
                 }
 
                 *self.connection.get_mut() = Some(connection);
+                self.session_id.store(session_id, Ordering::SeqCst);
+                self.session_has_state.store(false, Ordering::SeqCst);
                 self.version = Some(version);
                 self.current_database = Some(current_database);
                 self.capabilities = capabilities;
@@ -1667,6 +1723,9 @@ impl DatabaseAdapter for PostgresDatabaseAdapter {
         self.require_capability(DatabaseAction::RunQuery)?;
         let mut guard = self.live_connection().await?;
         let connection = guard.as_mut().expect("checked above");
+        if may_change_session_state(DatabaseEngine::Postgresql, &request.sql) {
+            self.session_has_state.store(true, Ordering::SeqCst);
+        }
         let result =
             engine_queries::execute_query(connection, request, control, self.read_only).await;
 
@@ -1696,23 +1755,17 @@ impl DatabaseAdapter for PostgresDatabaseAdapter {
         }
         let mut guard = self.live_connection().await?;
         let connection = guard.as_mut().expect("checked above");
-        let result = engine_rows::read_rows(connection, request, control, self.read_only)
-            .await
-            .map_err(|error| error.scoped_permission("table", request.table.name.as_str()));
-
-        if matches!(&result, Err(error) if matches!(
-            error.kind,
-            crate::database::DatabaseErrorKind::Cancelled
-                | crate::database::DatabaseErrorKind::Timeout
-        )) {
-            // A dropped query future can leave the protocol stream in an
-            // unknown state. Close the session instead of risking a later
-            // statement reading leftover messages.
-            self.connected.store(false, Ordering::SeqCst);
-            drop(guard.take());
+        let uncancelled = RowQueryControl::new(control.timeout, None);
+        let (result, session_usable) = run_cancellable_read(
+            control,
+            engine_rows::read_rows(connection, request, &uncancelled, self.read_only),
+        )
+        .await;
+        if !session_usable {
+            self.replace_abandoned_session(&mut guard).await;
         }
 
-        result
+        result.map_err(|error| error.scoped_permission("table", request.table.name.as_str()))
     }
 
     async fn export_csv(

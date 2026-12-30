@@ -669,7 +669,6 @@ describe("DatabaseExplorerTree", () => {
           limit: 100,
           offset,
           hasMore: offset === 0,
-          total: 105,
         },
       };
     });
@@ -680,12 +679,14 @@ describe("DatabaseExplorerTree", () => {
     await user.click(await screen.findByRole("treeitem", { name: /^public/ }));
     await user.click(screen.getByRole("treeitem", { name: /^Tables/ }));
     expect(await screen.findByRole("treeitem", { name: /^table-000/ })).toBeInTheDocument();
+    // The first page alone must not look like the complete list.
+    expect(screen.getByRole("treeitem", { name: /^Tables/ })).toHaveTextContent("100+");
 
     const tree = screen.getByRole("tree");
     Object.defineProperty(tree, "clientHeight", { configurable: true, value: 320 });
     fireEvent.scroll(tree, { target: { scrollTop: 100 * 32 } });
-    await user.click(await screen.findByRole("button", { name: /Load more tables/i }));
     expect(await screen.findByRole("treeitem", { name: /^table-104/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Load more tables/i })).not.toBeInTheDocument();
     expect(loadExplorerNode).toHaveBeenCalledWith(
       primaryProfile.id,
       { kind: "tables", database: "app", schema: "public" },
@@ -693,8 +694,66 @@ describe("DatabaseExplorerTree", () => {
     );
   });
 
-  it("tracks scrolling when the tree appears after an empty state", async () => {
+  it("finds a table on an unloaded page while searching and retries a failed page", async () => {
     const user = userEvent.setup();
+    let failNextPage = true;
+    vi.mocked(loadExplorerNode).mockImplementation(async (_profileId, node, request) => {
+      if (node.kind !== "tables") {
+        return payloadForNode(node);
+      }
+      const offset = request?.offset ?? 0;
+      if (offset > 0 && failNextPage) {
+        failNextPage = false;
+        throw { code: "timeout", message: "The next page timed out." };
+      }
+      return {
+        nodeKind: "tables",
+        payload: {
+          items: Array.from({ length: offset === 0 ? 100 : 5 }, (_, index) => ({
+            ...usersTable,
+            name: `table-${String(offset + index).padStart(3, "0")}`,
+          })),
+          limit: 100,
+          offset,
+          hasMore: offset === 0,
+        },
+      };
+    });
+    render(<Harness />);
+    await expandPrimary(user);
+    await user.click(screen.getByRole("treeitem", { name: /^app/ }));
+    await user.click(screen.getByRole("treeitem", { name: /^Schemas/ }));
+    await user.click(await screen.findByRole("treeitem", { name: /^public/ }));
+    await user.click(screen.getByRole("treeitem", { name: /^Tables/ }));
+    await screen.findByRole("treeitem", { name: /^table-000/ });
+
+    await user.type(screen.getByRole("searchbox"), "table-104");
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("The next page timed out.")).toBeInTheDocument();
+    await user.click(retry);
+    expect(await screen.findByRole("treeitem", { name: /^table-104/ })).toBeInTheDocument();
+  });
+
+  it("opens the table list after a profile connects, even if its row was already expanded", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadExplorerNode).mockImplementation(async (_profileId, node) =>
+      payloadForNode(node),
+    );
+    const { rerender } = render(<Harness snapshots={{}} />);
+    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
+    expect(screen.getByRole("button", { name: "Connect Primary" })).toBeInTheDocument();
+    expect(loadExplorerNode).not.toHaveBeenCalled();
+
+    rerender(<Harness />);
+    expect(await screen.findByRole("treeitem", { name: /^users/ })).toBeInTheDocument();
+    expect(vi.mocked(loadExplorerNode).mock.calls.map(([, node]) => node.kind)).toEqual([
+      "databases",
+      "schemas",
+      "tables",
+    ]);
+  });
+
+  it("tracks scrolling when the tree appears after an empty state", async () => {
     const largePayload: DatabaseExplorerNodePayload = {
       nodeKind: "databases",
       payload: page(
@@ -707,7 +766,6 @@ describe("DatabaseExplorerTree", () => {
     vi.mocked(loadExplorerNode).mockResolvedValueOnce(largePayload);
     const { rerender } = render(<Harness profiles={[]} />);
     rerender(<Harness profiles={[primaryProfile]} />);
-    await user.click(screen.getByRole("treeitem", { name: /^Primary/ }));
     expect(await screen.findByRole("treeitem", { name: /^db-000/ })).toBeInTheDocument();
 
     const tree = screen.getByRole("tree");

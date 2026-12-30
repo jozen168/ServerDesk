@@ -86,6 +86,8 @@ export type DatabaseExplorerRow = {
   system?: boolean;
   active?: boolean;
   count?: number;
+  /** Only part of the list is loaded, so `count` is a lower bound. */
+  countPartial?: boolean;
   hasMore?: boolean;
   busy?: boolean;
   action?: DatabaseExplorerRowAction;
@@ -177,7 +179,7 @@ function connectedSnapshot(
   return snapshot?.state === "connected" ? snapshot : undefined;
 }
 
-function activeDatabaseFor(
+export function activeDatabaseFor(
   profile: DatabaseProfile,
   snapshot: DatabaseConnectionSnapshot | undefined,
 ): string | null {
@@ -227,6 +229,7 @@ function statusRow(
     busy: status === "loading",
     active: false,
     count: undefined,
+    countPartial: false,
     hasMore: false,
   };
 }
@@ -280,6 +283,8 @@ function emptyRow(parent: DatabaseExplorerRow, label: string): DatabaseExplorerR
 
 function pageSummary(entry: DatabaseExplorerNodeEntry | undefined): {
   count?: number;
+  countPartial?: boolean;
+  loaded?: number;
   hasMore: boolean;
   loadingMore: boolean;
 } {
@@ -289,6 +294,8 @@ function pageSummary(entry: DatabaseExplorerNodeEntry | undefined): {
   const payload = entry.payload.payload;
   return {
     count: payload.total ?? payload.items.length,
+    countPartial: payload.hasMore && typeof payload.total !== "number",
+    loaded: payload.items.length,
     hasMore: payload.hasMore,
     loadingMore: entry.loadingMore === true,
   };
@@ -296,6 +303,34 @@ function pageSummary(entry: DatabaseExplorerNodeEntry | undefined): {
 
 function pagePayload<T>(payload: DatabaseExplorerNodePayload): DatabasePage<T> | null {
   return payload.nodeKind === "objectCounts" ? null : (payload.payload as DatabasePage<T>);
+}
+
+/** System catalogs are rarely browsed, so the user's own objects come first. */
+function systemLast<T extends { system: boolean }>(items: T[]): T[] {
+  return [...items.filter((item) => !item.system), ...items.filter((item) => item.system)];
+}
+
+/**
+ * Rows to open once a connection is usable, down to its table list. Ids that
+ * do not exist on this server, such as a missing `public` schema, are inert.
+ */
+export function defaultExpandedRowIds(
+  profile: DatabaseProfile,
+  activeDatabase: string | null,
+): string[] {
+  const ids = [databaseConnectionRowId(profile.id)];
+  if (activeDatabase) {
+    const schema = profile.engine === "postgresql" ? "public" : null;
+    ids.push(databaseRowId(profile.id, activeDatabase));
+    if (schema) {
+      ids.push(
+        schemasGroupRowId(profile.id, activeDatabase),
+        schemaRowId(profile.id, activeDatabase, schema),
+      );
+    }
+    ids.push(objectGroupRowId(profile.id, activeDatabase, schema, "tables"));
+  }
+  return ids;
 }
 
 function objectGroupLabel(group: DatabaseObjectGroupKind): string {
@@ -357,6 +392,7 @@ function pushDatabaseChildren(
       expanded: groupExpanded,
       selectable: true,
       count: summary.count,
+      countPartial: summary.countPartial,
       hasMore: summary.hasMore,
       busy: entry?.status === "loading" || summary.loadingMore,
       active: false,
@@ -391,7 +427,7 @@ function pushDatabaseChildren(
     if (schemas.items.length === 0) {
       rows.push(emptyRow(groupRow, "No schemas found."));
     } else {
-      schemas.items.forEach((schema) => {
+      systemLast(schemas.items).forEach((schema) => {
         const schemaId = schemaRowId(profile.id, databaseRow.database ?? "", schema.name);
         const schemaExpanded =
           input.expandAll || input.expandedIds.has(schemaId) || Boolean(input.query?.trim());
@@ -411,6 +447,7 @@ function pushDatabaseChildren(
           system: schema.system,
           active: false,
           count: undefined,
+          countPartial: false,
           hasMore: false,
           busy: false,
           detail: undefined,
@@ -430,7 +467,7 @@ function pushDatabaseChildren(
     }
 
     if (summary.hasMore) {
-      rows.push(loadMoreRow(groupRow, "schemas", summary.count));
+      rows.push(loadMoreRow(groupRow, "schemas", summary.loaded));
     }
     return;
   }
@@ -514,6 +551,7 @@ function pushObjectGroups(
       expanded: groupExpanded,
       selectable: true,
       count: summary.count,
+      countPartial: summary.countPartial,
       hasMore: summary.hasMore,
       busy: entry?.status === "loading" || summary.loadingMore,
       active: false,
@@ -601,6 +639,7 @@ function pushObjectGroups(
           system: false,
           active: false,
           count: undefined,
+          countPartial: false,
           hasMore: false,
           busy: false,
           detail: objectDetail(group, item),
@@ -618,7 +657,7 @@ function pushObjectGroups(
       );
     }
     if (summary.hasMore) {
-      rows.push(loadMoreRow(groupRow, objectGroupLabel(group).toLowerCase(), summary.count));
+      rows.push(loadMoreRow(groupRow, objectGroupLabel(group).toLowerCase(), summary.loaded));
     }
   });
 }
@@ -682,13 +721,16 @@ function objectDetail(
 function loadMoreRow(
   parent: DatabaseExplorerRow,
   subject: string,
-  count: number | undefined,
+  loaded: number | undefined,
 ): DatabaseExplorerRow {
   return {
     ...parent,
     id: [parent.id, "load-more"].join(ROW_SEPARATOR),
     kind: "load-more",
-    label: count === undefined ? `Load more ${subject}` : `Load more ${subject} (${count})`,
+    label:
+      loaded === undefined
+        ? `Load more ${subject}`
+        : `Load more ${subject} (${loaded.toLocaleString()} loaded)`,
     level: parent.level + 1,
     parentId: parent.id,
     discoveryNode: parent.discoveryNode,
@@ -700,6 +742,7 @@ function loadMoreRow(
     active: false,
     system: false,
     count: undefined,
+    countPartial: false,
     detail: undefined,
   };
 }
@@ -763,7 +806,7 @@ function pushConnectionChildren(
   if (databases.items.length === 0) {
     rows.push(emptyRow(connectionRow, "No databases found."));
   } else {
-    databases.items.forEach((database) => {
+    systemLast(databases.items).forEach((database) => {
       const id = databaseRowId(profile.id, database.name);
       const databaseExpanded =
         input.expandAll || input.expandedIds.has(id) || Boolean(input.query?.trim());
@@ -790,7 +833,7 @@ function pushConnectionChildren(
   }
 
   if (pageSummary(entry).hasMore) {
-    rows.push(loadMoreRow(connectionRow, "databases", pageSummary(entry).count));
+    rows.push(loadMoreRow(connectionRow, "databases", pageSummary(entry).loaded));
   }
 }
 
@@ -839,7 +882,10 @@ export function buildDatabaseExplorerRows(
   const included = new Set<string>();
 
   rows.forEach((row) => {
-    if (row.kind === "status" || row.kind === "load-more" || !rowMatches(row, query)) {
+    // Unloaded pages may still hold matches, so their load-more and retry rows
+    // stay visible while searching.
+    const unloadedPage = row.kind === "load-more" || row.action === "retry-load-more";
+    if (!unloadedPage && (row.kind === "status" || !rowMatches(row, query))) {
       return;
     }
     let current: DatabaseExplorerRow | undefined = row;

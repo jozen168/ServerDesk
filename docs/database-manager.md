@@ -679,9 +679,19 @@ Database Manager area is arranged as follows:
 +--------------------------------------------------------------------------------+
 ```
 
-The explorer loads one node at a time and refreshes a node in place. Selecting a
-database shows the health overview; selecting a table opens its structure,
-data, diagram, indexes, and operations context. The bottom status area reports
+The header above the workspace is the one place that states the active
+connection, its engine and state, the endpoint, and the selected database,
+schema, and table.
+
+Connecting a profile, or switching its active database, opens the explorer down
+to the table list. PostgreSQL opens the `public` schema. Click a table to browse
+its rows. The explorer loads one node at a time and refreshes a node in place,
+and it scrolls separately from the workspace. A count such as `500+` means that
+more objects exist than are listed: scroll to the end of the list, or search, to
+load the rest. Connecting again always reads the lists again.
+
+Selecting a database shows the health overview. Selecting a table keeps the
+open **Data**, **Structure**, or **Indexes** view. The bottom status area reports
 the live connection, tunnel endpoint, version, latency, active database, and
 task state. Fields that the engine or account cannot expose are labeled
 **Unavailable**, not filled with a guess.
@@ -952,6 +962,11 @@ Typical code: `timeout`.
 - A timed-out or cancelled SQL request closes the database protocol session.
   Reconnect the profile before running another query. ServerDesk does not
   reuse a session whose protocol stream may be in an unknown state.
+- Leaving a table while its rows are loading cancels that read but keeps the
+  connection. A read that does not stop within one second is ended on the
+  server and its session is replaced. The profile disconnects instead when SQL
+  statements ran in that session that may have left an open transaction or
+  changed settings, so that state is never dropped silently.
 - If only backups time out, the dump may be large; the transfer has its own
   bounds and cancellation. Check the remote disk and the tool's stderr through
   the redacted failure summary, not by rerunning a destructive restore.
