@@ -240,8 +240,8 @@ describe("database discovery service contract", () => {
     expect(invoke).toHaveBeenNthCalledWith(8, databaseDiscoveryCommands.refreshNode, {
       profileId: "profile-1",
       node,
-      limit: null,
-      offset: null,
+      limit: 500,
+      offset: 0,
     });
   });
 

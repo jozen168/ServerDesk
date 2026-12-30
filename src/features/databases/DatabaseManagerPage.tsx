@@ -414,11 +414,32 @@ function WorkspaceStatePanel({
   );
 }
 
+function ContextStep({
+  icon: StepIcon,
+  label,
+  value,
+}: {
+  icon: Icon;
+  label: string;
+  value: string;
+}) {
+  return (
+    <span className="inline-flex max-w-56 items-center gap-1 rounded-sm border border-border bg-muted/40 px-1.5 py-0.5">
+      <StepIcon className="size-3 shrink-0" aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+      <span className="truncate font-mono text-foreground" title={`${label}: ${value}`}>
+        {value}
+      </span>
+    </span>
+  );
+}
+
+/** The only place that states the active connection, its engine, and scope. */
 function DatabaseWorkspaceTopBar({
-  contextServer,
-  contextConnectionState,
-  selectedProfile,
-  selectedState,
+  tab,
+  snapshot,
+  server,
+  serverConnectionState,
   selectedDatabase,
   selectedSchema,
   selectedObject,
@@ -428,10 +449,10 @@ function DatabaseWorkspaceTopBar({
   onAddConnection,
   onToggleFullscreen,
 }: {
-  contextServer: ServerProfile | null;
-  contextConnectionState: ConnectionState;
-  selectedProfile: DatabaseProfile | null;
-  selectedState: DatabaseConnectionState;
+  tab: DatabaseWorkspaceTab | null;
+  snapshot: DatabaseConnectionSnapshot | undefined;
+  server: ServerProfile | null;
+  serverConnectionState: ConnectionState;
   selectedDatabase: string | null;
   selectedSchema: string | null;
   selectedObject: { label: string; kind: string } | null;
@@ -441,87 +462,68 @@ function DatabaseWorkspaceTopBar({
   onAddConnection: () => void;
   onToggleFullscreen: () => void;
 }) {
+  const state = snapshot?.state ?? "disconnected";
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-muted/50 text-muted-foreground">
-          <DatabaseIcon className="size-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
-            Database workspace
+      <div aria-label="Workspace tab header" role="group" className="min-w-0 space-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <h2 className="max-w-72 truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+            {tab?.name ?? "No connection selected"}
           </h2>
-          <div
-            aria-label="Selected database and schema"
-            className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground"
-          >
-            <span className="inline-flex max-w-44 items-center gap-1 rounded-sm border border-border bg-muted/40 px-1.5 py-0.5">
-              <DatabaseIcon className="size-3 shrink-0" aria-hidden="true" />
-              <span className="shrink-0">DB</span>
-              <span className="truncate font-mono text-foreground">
-                {selectedDatabase ?? "none"}
-              </span>
-            </span>
-            <span aria-hidden="true">/</span>
-            <span className="inline-flex max-w-44 items-center gap-1 rounded-sm border border-border bg-muted/40 px-1.5 py-0.5">
-              <TreeStructureIcon className="size-3 shrink-0" aria-hidden="true" />
-              <span className="shrink-0">Schema</span>
-              <span className="truncate font-mono text-foreground">{selectedSchema ?? "none"}</span>
-            </span>
-            {selectedObject ? (
-              <>
-                <span aria-hidden="true">/</span>
-                <span className="inline-flex max-w-52 items-center gap-1 rounded-sm border border-border bg-muted/40 px-1.5 py-0.5">
-                  <TableIcon className="size-3 shrink-0" aria-hidden="true" />
-                  <span className="shrink-0 capitalize">{selectedObject.kind}</span>
-                  <span className="truncate font-mono text-foreground">{selectedObject.label}</span>
-                </span>
-              </>
-            ) : null}
-          </div>
+          {tab ? (
+            <>
+              <EngineBadge engine={tab.engine} />
+              <StatusBadge state={state} label={databaseConnectionStateLabel(state)} />
+              {tab.serverId && serverConnectionState !== "connected" ? (
+                <StatusBadge
+                  state={serverConnectionState}
+                  label={sshStateLabel(serverConnectionState)}
+                />
+              ) : null}
+              {tab.readOnly ? <Badge variant="warning">Read-only</Badge> : null}
+            </>
+          ) : null}
         </div>
-        <StatusBadge
-          state={
-            contextServer
-              ? contextConnectionState
-              : selectedProfile
-                ? selectedState
-                : "disconnected"
-          }
-          label={
-            contextServer
-              ? sshStateLabel(contextConnectionState)
-              : selectedProfile?.serverId
-                ? "No server"
-                : "Local machine"
-          }
-        />
-        {selectedProfile ? (
-          <>
-            <EngineBadge engine={selectedProfile.engine} />
-            <StatusBadge
-              state={selectedState}
-              label={databaseConnectionStateLabel(selectedState)}
-            />
-          </>
-        ) : (
-          <Badge variant="outline">No connection selected</Badge>
-        )}
+        {tab ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+            <span className="max-w-80 truncate font-mono">
+              {tab.serverId ? (server?.name ?? tab.serverId) : "This computer"} ·{" "}
+              {formatDatabaseEndpoint(tab.host, tab.port)}
+            </span>
+            <div
+              aria-label="Selected database and schema"
+              role="group"
+              className="flex min-w-0 flex-wrap items-center gap-1.5"
+            >
+              {selectedDatabase ? (
+                <ContextStep icon={DatabaseIcon} label="Database" value={selectedDatabase} />
+              ) : (
+                <span>No database selected</span>
+              )}
+              {/* MySQL has one namespace, so its schema would repeat the database. */}
+              {selectedSchema && tab.engine === "postgresql" ? (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <ContextStep icon={TreeStructureIcon} label="Schema" value={selectedSchema} />
+                </>
+              ) : null}
+              {selectedObject ? (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <ContextStep
+                    icon={TableIcon}
+                    label={selectedObject.kind}
+                    value={selectedObject.label}
+                  />
+                </>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <div className="hidden min-w-0 text-right sm:block">
-          <p className="max-w-56 truncate text-[11px] font-medium text-foreground">
-            {selectedProfile?.name ?? contextServer?.name ?? "No server selected"}
-          </p>
-          <p className="max-w-64 truncate font-mono text-[10px] text-muted-foreground">
-            {selectedProfile
-              ? formatDatabaseEndpoint(selectedProfile.host, selectedProfile.port)
-              : contextServer
-                ? `${contextServer.username}@${contextServer.host}:${contextServer.port}`
-                : "Choose or add a database profile"}
-          </p>
-        </div>
         <Button
           variant="secondary"
           size="sm"
@@ -567,9 +569,6 @@ function DatabaseWorkspaceTopBar({
 }
 
 function DatabaseExplorerRail({
-  contextProfile,
-  contextServer,
-  contextConnectionState,
   profiles,
   profileStatus,
   snapshots,
@@ -586,9 +585,6 @@ function DatabaseExplorerRail({
   onRenameDatabase,
   onDropDatabase,
 }: {
-  contextProfile: DatabaseProfile | null;
-  contextServer: ServerProfile | null;
-  contextConnectionState: ConnectionState;
   profiles: DatabaseProfile[];
   profileStatus: "idle" | "loading" | "ready" | "error";
   snapshots: Record<string, DatabaseConnectionSnapshot>;
@@ -615,7 +611,7 @@ function DatabaseExplorerRail({
       aria-label="Database explorer"
       className="flex min-h-0 min-w-0 flex-col border-b border-border bg-muted/15 lg:border-r lg:border-b-0"
     >
-      <div className="border-b border-border px-3 py-3">
+      <div className="border-b border-border px-3 py-1.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
             <TreeStructureIcon className="size-3.5" aria-hidden="true" />
@@ -634,46 +630,6 @@ function DatabaseExplorerRail({
               <PlusIcon className="size-3.5" aria-hidden="true" />
             </Button>
           </div>
-        </div>
-
-        <div className="mt-2 flex min-w-0 items-center gap-2 rounded-md border border-border bg-card/60 px-2 py-1.5">
-          <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-border bg-card text-muted-foreground">
-            <HardDrivesIcon className="size-3.5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] font-medium text-foreground">
-              {contextProfile?.serverId
-                ? (contextServer?.name ?? "No server selected")
-                : contextProfile
-                  ? "Local machine"
-                  : "No server selected"}
-            </p>
-            <p className="truncate font-mono text-[9px] text-muted-foreground">
-              {contextProfile?.serverId
-                ? contextServer
-                  ? `${contextServer.username}@${contextServer.host}:${contextServer.port}`
-                  : "Server context unavailable"
-                : contextProfile
-                  ? "Local connection"
-                  : "Choose a profile to begin"}
-            </p>
-          </div>
-          <StatusBadge
-            state={
-              contextProfile
-                ? contextProfile.serverId
-                  ? contextConnectionState
-                  : (snapshots[contextProfile.id]?.state ?? "disconnected")
-                : "disconnected"
-            }
-            label={
-              contextProfile?.serverId
-                ? sshStateLabel(contextConnectionState)
-                : contextProfile
-                  ? "Local direct"
-                  : "No server"
-            }
-          />
         </div>
       </div>
 
@@ -694,26 +650,6 @@ function DatabaseExplorerRail({
         onRenameDatabase={onRenameDatabase}
         onDropDatabase={onDropDatabase}
       />
-
-      <div className="border-t border-border px-3 py-2">
-        {selection?.engine ? (
-          <p className="mb-1 flex items-center gap-1.5 text-[10px] leading-4 text-muted-foreground">
-            <span className="truncate">
-              {DATABASE_ENGINE_LABELS[selection.engine]} connection
-              {selection.database ? ` · ${selection.database}` : ""}
-            </span>
-          </p>
-        ) : null}
-        <p className="text-[10px] leading-4 text-muted-foreground">
-          {selection?.kind === "database" && selection.engine === "mysql"
-            ? "MySQL does not support renaming a database safely. Create a new database and migrate its data instead."
-            : contextProfile?.serverId
-              ? "Metadata loads one node at a time. SSH tunnels use 127.0.0.1 only."
-              : contextProfile
-                ? "Metadata loads one node at a time. This workspace connects directly to the local machine."
-                : "Metadata loads one node at a time."}
-        </p>
-      </div>
     </aside>
   );
 }
@@ -868,79 +804,6 @@ function DatabaseWorkspaceTabBar({
   );
 }
 
-function DatabaseWorkspaceTabHeader({
-  tab,
-  snapshot,
-  server,
-}: {
-  tab: DatabaseWorkspaceTab;
-  snapshot: DatabaseConnectionSnapshot | undefined;
-  server: ServerProfile | null;
-}) {
-  const state = snapshot?.state ?? "disconnected";
-  const selection = tab.selection;
-  const database = selection?.database ?? snapshot?.databaseName ?? tab.databaseName;
-  const schema = selection?.schema ?? (tab.engine === "mysql" ? database : null);
-  const object =
-    selection &&
-    (selection.kind === "table" || selection.kind === "view" || selection.kind === "sequence")
-      ? (selection.objectName ?? selection.label)
-      : null;
-
-  return (
-    <div
-      aria-label="Workspace tab header"
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-muted/15 px-4 py-2"
-    >
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground">
-          <DatabaseIcon className="size-3.5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <h2 className="max-w-52 truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
-              {tab.name}
-            </h2>
-            <EngineBadge engine={tab.engine} />
-            <StatusBadge state={state} label={databaseConnectionStateLabel(state)} />
-            {tab.readOnly ? <Badge variant="warning">Read-only</Badge> : null}
-          </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-            {server?.name ?? (tab.serverId || "This computer")} ·{" "}
-            {formatDatabaseEndpoint(tab.host, tab.port)}
-          </p>
-        </div>
-      </div>
-
-      <div
-        aria-label="Workspace tab context"
-        className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground"
-      >
-        <span className="inline-flex max-w-44 items-center gap-1 rounded-sm border border-border bg-card px-1.5 py-0.5">
-          <DatabaseIcon className="size-3 shrink-0" aria-hidden="true" />
-          <span className="shrink-0">DB</span>
-          <span className="truncate font-mono text-foreground">{database ?? "none"}</span>
-        </span>
-        <span aria-hidden="true">/</span>
-        <span className="inline-flex max-w-44 items-center gap-1 rounded-sm border border-border bg-card px-1.5 py-0.5">
-          <TreeStructureIcon className="size-3 shrink-0" aria-hidden="true" />
-          <span className="shrink-0">Schema</span>
-          <span className="truncate font-mono text-foreground">{schema ?? "none"}</span>
-        </span>
-        {object ? (
-          <>
-            <span aria-hidden="true">/</span>
-            <span className="inline-flex max-w-52 items-center gap-1 rounded-sm border border-border bg-card px-1.5 py-0.5">
-              <TableIcon className="size-3 shrink-0" aria-hidden="true" />
-              <span className="truncate font-mono text-foreground">{object}</span>
-            </span>
-          </>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 function DatabaseManagerPage() {
   useDatabaseOperationTaskSync();
   const servers = useServerStore((state) => state.servers);
@@ -1054,12 +917,6 @@ function DatabaseManagerPage() {
   const selectedContextConnection = selectedContextServer
     ? (connections[selectedContextServer.id]?.state ?? "disconnected")
     : "disconnected";
-  const contextServer = selectedProfile ? selectedContextServer : activeServer;
-  const contextConnectionState = selectedProfile?.serverId
-    ? selectedContextConnection
-    : selectedProfile
-      ? "disconnected"
-      : connectionState;
   const selectedSnapshot = selectedProfileId ? snapshots[selectedProfileId] : undefined;
   const selectedTestResult = selectedProfileId ? testResults[selectedProfileId] : undefined;
   const activeExplorerSelection = activeTab?.selection ?? null;
@@ -1578,10 +1435,11 @@ function DatabaseManagerPage() {
       if (result.verified) {
         selectDatabaseContext(profile, database);
         // The active database changes the PostgreSQL catalog behind every cached
-        // node, so drop the old tree and row pages before reloading.
+        // node. The tree reloads cleared nodes at once, so the new database
+        // must be known before the old nodes and row pages are dropped.
+        await refreshConnectionState(profile.id);
         useDatabaseExplorerStore.getState().resetProfile(profile.id);
         useDatabaseRowStore.getState().resetProfile(profile.id);
-        await refreshConnectionState(profile.id);
         await applyActionResult(result, profile);
       } else {
         await applyActionResult(result, profile);
@@ -1688,6 +1546,8 @@ function DatabaseManagerPage() {
     openWorkspaceTab(profile);
     const connected = await connectProfile(profile.id);
     if (connected) {
+      // Objects listed by an earlier session may no longer exist.
+      useDatabaseExplorerStore.getState().resetProfile(profile.id);
       setNotice(
         profile.serverId
           ? `Connected to ${profile.name} through the SSH tunnel.`
@@ -1701,6 +1561,8 @@ function DatabaseManagerPage() {
     openWorkspaceTab(profile);
     const connected = await reconnectProfile(profile.id);
     if (connected) {
+      // Objects listed by an earlier session may no longer exist.
+      useDatabaseExplorerStore.getState().resetProfile(profile.id);
       setNotice(
         profile.serverId
           ? `Reconnected ${profile.name} through the SSH tunnel.`
@@ -1739,10 +1601,18 @@ function DatabaseManagerPage() {
       );
     }
 
+    closeWorkspaceTab(profileId);
+    if (isTauriRuntime()) {
+      // The command is idempotent and also closes a tunnel that exists without
+      // a live adapter, so closing a tab always releases loopback ports. It
+      // runs before the caches are cleared: an open explorer branch reloads
+      // missing nodes for as long as its profile is connected.
+      await disconnectProfile(profileId);
+    }
+
     // Removing the tab clears selection, SQL text, results, and background
     // task records for that connection only. Cached explorer nodes are scoped
     // by profile id, so resetting one cannot touch another connection's tree.
-    closeWorkspaceTab(profileId);
     useDatabaseExplorerStore.getState().resetProfile(profileId);
     useDatabaseRowStore.getState().resetProfile(profileId);
     useDatabaseRowWriteStore.getState().resetProfile(profileId);
@@ -1757,11 +1627,6 @@ function DatabaseManagerPage() {
       return next;
     });
 
-    if (isTauriRuntime()) {
-      // The command is idempotent and also closes a tunnel that exists without
-      // a live adapter, so closing a tab always releases loopback ports.
-      await disconnectProfile(profileId);
-    }
     setNotice(
       tab.serverId
         ? `${tab.name} workspace closed. ${live ? "Its tunnel and background tasks were closed." : "No live tunnel was open."}`
@@ -1836,7 +1701,7 @@ function DatabaseManagerPage() {
     <div className="mx-auto w-full max-w-[80rem] space-y-5">
       <PageHeader
         title="Databases"
-        description="Manage local and SSH-tunneled MySQL and PostgreSQL connections. Local profiles connect directly on this computer; SSH profiles use a loopback tunnel and keep passwords in the OS credential store."
+        description="Connect to MySQL or PostgreSQL on this computer or through a server."
         actions={
           <Button asChild variant="secondary" size="sm">
             <Link to="/servers">Open servers</Link>
@@ -1930,10 +1795,10 @@ function DatabaseManagerPage() {
         )}
       >
         <DatabaseWorkspaceTopBar
-          contextServer={contextServer}
-          contextConnectionState={contextConnectionState}
-          selectedProfile={selectedProfile}
-          selectedState={selectedSnapshot?.state ?? "disconnected"}
+          tab={activeTab}
+          snapshot={selectedSnapshot}
+          server={selectedContextServer}
+          serverConnectionState={selectedContextConnection}
           selectedDatabase={selectedDatabase}
           selectedSchema={selectedSchema}
           selectedObject={selectedObject}
@@ -1956,14 +1821,15 @@ function DatabaseManagerPage() {
 
         <div
           className={cn(
+            // The explorer and the workspace scroll on their own, so a long
+            // table list never pushes the selected table out of view.
             "grid min-h-[30rem] lg:grid-cols-[17rem_minmax(0,1fr)]",
-            workspaceFullscreen && "min-h-0 flex-1 overflow-hidden",
+            workspaceFullscreen
+              ? "min-h-0 flex-1 overflow-hidden"
+              : "lg:h-[max(30rem,calc(100dvh-20.5rem))] lg:grid-rows-[minmax(0,1fr)]",
           )}
         >
           <DatabaseExplorerRail
-            contextProfile={selectedProfile}
-            contextServer={contextServer}
-            contextConnectionState={contextConnectionState}
             profiles={profiles}
             profileStatus={profileStatus}
             snapshots={profilesRecord}
@@ -1985,14 +1851,11 @@ function DatabaseManagerPage() {
             onDropDatabase={(profile, database) => void openDropDialog(profile, database)}
           />
 
-          <div className={cn("min-w-0", workspaceFullscreen && "overflow-y-auto")}>
+          <div
+            className={cn("min-w-0 lg:overflow-y-auto", workspaceFullscreen && "overflow-y-auto")}
+          >
             {activeTab ? (
               <>
-                <DatabaseWorkspaceTabHeader
-                  tab={activeTab}
-                  snapshot={selectedSnapshot}
-                  server={servers.find((server) => server.id === activeTab.serverId) ?? null}
-                />
                 <Tabs
                   value={activeTab.activeView}
                   onValueChange={(value) =>
@@ -2377,12 +2240,6 @@ function DatabaseManagerPage() {
           notice={notice}
         />
       </section>
-
-      <p className="text-[10px] text-muted-foreground">
-        Local profiles connect to loopback listeners on this computer. SSH profiles use 127.0.0.1
-        inside the existing SSH session. Passwords are written to the OS credential store and are
-        never rendered after saving.
-      </p>
 
       {dialog ? (
         <DatabaseProfileDialog
