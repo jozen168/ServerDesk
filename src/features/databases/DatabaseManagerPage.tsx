@@ -965,7 +965,15 @@ function DatabaseManagerPage() {
   const localProfileStatus = useDatabaseProfileStore(
     (state) => state.status[LOCAL_DATABASE_PROFILE_KEY] ?? "idle",
   );
-  const profileStatus = activeServer ? serverProfileStatus : localProfileStatus;
+  const profileStatus = useMemo<"idle" | "loading" | "ready" | "error">(() => {
+    if (serverProfileStatus === "error" || localProfileStatus === "error") {
+      return "error";
+    }
+    if (profiles.length > 0) {
+      return "ready";
+    }
+    return activeServer ? serverProfileStatus : localProfileStatus;
+  }, [activeServer, localProfileStatus, profiles.length, serverProfileStatus]);
   const snapshots = useDatabaseProfileStore((state) => state.snapshots);
   const testResults = useDatabaseProfileStore((state) => state.testResults);
   const busy = useDatabaseProfileStore((state) => state.busy);
@@ -1395,10 +1403,10 @@ function DatabaseManagerPage() {
   }, [serverStatus, servers, refreshConnectionStates]);
 
   useEffect(() => {
-    if (activeServer && profileStatus === "idle") {
+    if (activeServer && serverProfileStatus === "idle") {
       void fetchProfiles(activeServer.id);
     }
-  }, [activeServer, profileStatus, fetchProfiles]);
+  }, [activeServer, serverProfileStatus, fetchProfiles]);
 
   useEffect(() => {
     if (localProfileStatus === "idle") {
@@ -1423,11 +1431,15 @@ function DatabaseManagerPage() {
       autoOpenedTab.current = true;
       return;
     }
-    if (profileStatus === "ready" && profiles.length > 0) {
+    if (
+      profiles.length > 0 &&
+      serverProfileStatus !== "loading" &&
+      localProfileStatus !== "loading"
+    ) {
       autoOpenedTab.current = true;
       openWorkspaceTab(profiles[0]);
     }
-  }, [activeTabId, openWorkspaceTab, profileStatus, profiles]);
+  }, [activeTabId, localProfileStatus, openWorkspaceTab, profiles, serverProfileStatus]);
 
   useEffect(() => {
     if (!workspaceFullscreen) {
@@ -1627,12 +1639,14 @@ function DatabaseManagerPage() {
       await fetchProfiles(null);
       if (activeServer) {
         await fetchProfiles(activeServer.id);
-        const currentProfiles = [
-          ...(useDatabaseProfileStore.getState().profiles[activeServer.id] ?? []),
-          ...(useDatabaseProfileStore.getState().profiles[LOCAL_DATABASE_PROFILE_KEY] ?? []),
-        ];
-        await Promise.all(currentProfiles.map((profile) => refreshConnectionState(profile.id)));
       }
+      const currentProfiles = [
+        ...(activeServer
+          ? (useDatabaseProfileStore.getState().profiles[activeServer.id] ?? [])
+          : []),
+        ...(useDatabaseProfileStore.getState().profiles[LOCAL_DATABASE_PROFILE_KEY] ?? []),
+      ];
+      await Promise.all(currentProfiles.map((profile) => refreshConnectionState(profile.id)));
       const checkedAt = new Date().toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -1641,6 +1655,15 @@ function DatabaseManagerPage() {
       setNotice(`Database connection state refreshed at ${checkedAt}.`);
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  function retryProfiles() {
+    if (!activeServer || localProfileStatus === "error" || localProfileStatus === "idle") {
+      void fetchProfiles(null);
+    }
+    if (activeServer && (serverProfileStatus === "error" || serverProfileStatus === "idle")) {
+      void fetchProfiles(activeServer.id);
     }
   }
 
@@ -1929,13 +1952,7 @@ function DatabaseManagerPage() {
             onSelectionChange={handleWorkspaceSelectionChange}
             onConnectProfile={(profile) => void handleConnect(profile)}
             onAddConnection={openCreateDialog}
-            onRetry={() => {
-              if (activeServer) {
-                void fetchProfiles(activeServer.id);
-              } else {
-                void fetchProfiles(null);
-              }
-            }}
+            onRetry={retryProfiles}
             onCreateDatabase={(profile) => setDatabaseAction({ mode: "create", profile })}
             onCreateObject={handleCreateObject}
             onSetActiveDatabase={(profile, database) =>
@@ -1994,6 +2011,9 @@ function DatabaseManagerPage() {
                             onRetry={() => {
                               void fetchServers();
                               void fetchProfiles(null);
+                              if (activeServer) {
+                                void fetchProfiles(activeServer.id);
+                              }
                             }}
                           />
                         ) : tab.value === "overview" ? (

@@ -640,7 +640,7 @@ function DatabaseExplorerTree({
     );
   }
 
-  if (profileStatus === "error") {
+  if (profileStatus === "error" && profiles.length === 0) {
     return (
       <div className="px-3 py-3">
         <div className="rounded-md border border-destructive/30 bg-destructive/8 px-2.5 py-2">
@@ -716,6 +716,20 @@ function DatabaseExplorerTree({
             : "Objects load when expanded. Cached nodes refresh in place."}
         </p>
       </div>
+
+      {profileStatus === "error" ? (
+        <div className="border-b border-border px-3 py-2">
+          <div className="rounded-md border border-destructive/30 bg-destructive/8 px-2.5 py-2">
+            <p className="flex items-center gap-1.5 text-[11px] font-medium text-destructive">
+              <WarningCircleIcon className="size-3.5" aria-hidden="true" />
+              Some connections could not be loaded
+            </p>
+            <Button variant="ghost" size="sm" className="mt-1 h-7 px-1.5" onClick={onRetryProfiles}>
+              Try again
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {rows.length === 0 ? (
         <div className="px-3 py-4">
