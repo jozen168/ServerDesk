@@ -272,410 +272,420 @@ function DatabaseProfileDialog({
         }
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <DatabaseIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-              {profile ? "Edit database connection" : "Add database connection"}
-            </DialogTitle>
-            <DialogDescription>
-              The profile stores non-secret metadata locally. The password is kept in the OS
-              credential store and is never displayed again after it is saved.
-            </DialogDescription>
-          </DialogHeader>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 max-w-2xl overflow-hidden p-0">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <DatabaseIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+                {profile ? "Edit database connection" : "Add database connection"}
+              </DialogTitle>
+              <DialogDescription>
+                The profile stores non-secret metadata locally. The password is kept in the OS
+                credential store and is never displayed again after it is saved.
+              </DialogDescription>
+            </DialogHeader>
 
-          {formError ? (
-            <Alert variant="destructive" className="py-2.5">
-              <WarningCircleIcon
-                className="mt-0.5 size-4 shrink-0 text-destructive"
-                aria-hidden="true"
-              />
-              <div>
-                <AlertTitle>Could not save the database profile</AlertTitle>
-                <AlertDescription>{formError}</AlertDescription>
-              </div>
-            </Alert>
-          ) : null}
-
-          {testState.status === "testing" ? (
-            <Alert variant="info" className="py-2.5" aria-live="polite">
-              <CircleNotchIcon
-                className="mt-0.5 size-4 shrink-0 animate-spin text-info"
-                aria-hidden="true"
-              />
-              <div>
-                <AlertTitle>Testing database connection</AlertTitle>
-                <AlertDescription>
-                  {localDirect
-                    ? `Connecting directly to ${destination}`
-                    : `Opening an SSH tunnel to ${destination}`}{" "}
-                  and authenticating with {DATABASE_ENGINE_LABELS[values.engine]}. This can take a
-                  few seconds.
-                </AlertDescription>
-              </div>
-            </Alert>
-          ) : null}
-
-          {testState.status === "success" ? (
-            <Alert variant="success" className="py-2.5" aria-live="polite">
-              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-              <div>
-                <AlertTitle>Connection test passed</AlertTitle>
-                <AlertDescription>
-                  <p>
-                    {testState.result.version.raw || testState.result.version.version} responded in{" "}
-                    {formatLatency(testState.result.latencyMs)}.
-                  </p>
-                  <p className="mt-1">
-                    {testState.result.databaseName
-                      ? `Active database: ${testState.result.databaseName}. `
-                      : "No default database selected. "}
-                    {testState.result.readOnly
-                      ? "The adapter is in read-only mode."
-                      : "The adapter allows writes."}
-                  </p>
-                </AlertDescription>
-              </div>
-            </Alert>
-          ) : null}
-
-          {testState.status === "error" && testError ? (
-            <Alert variant="destructive" className="py-2.5">
-              <WarningCircleIcon
-                className="mt-0.5 size-4 shrink-0 text-destructive"
-                aria-hidden="true"
-              />
-              <div>
-                <AlertTitle>{testError.title}</AlertTitle>
-                <AlertDescription>
-                  <p>{testState.error.message}</p>
-                  <p className="mt-1">{testState.error.details ?? testError.action}</p>
-                </AlertDescription>
-              </div>
-            </Alert>
-          ) : null}
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor={fieldIds.name}>Profile name</Label>
-              <Input
-                id={fieldIds.name}
-                value={values.name}
-                onChange={(event) => updateField("name", event.currentTarget.value)}
-                placeholder="Primary application database"
-                autoFocus
-                aria-invalid={Boolean(errors.name)}
-                aria-describedby={errors.name ? "database-profile-name-error" : undefined}
-              />
-              {errors.name ? (
-                <p id="database-profile-name-error" className="text-[11px] text-destructive">
-                  {errors.name}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="database-profile-connection-mode">Connection type</Label>
-              <Select
-                value={localDirect ? "local" : "ssh"}
-                onValueChange={(value) => {
-                  if (value === "local") {
-                    updateField("serverId", "");
-                  } else {
-                    updateField(
-                      "serverId",
-                      values.serverId || activeServerId || servers[0]?.id || "",
-                    );
-                  }
-                }}
-              >
-                <SelectTrigger id="database-profile-connection-mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="local">Local database · direct loopback</SelectItem>
-                  <SelectItem value="ssh">Server database · SSH tunnel</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Local mode connects only to a database listening on this computer. It does not
-                require an active ServerDesk server session.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.serverId}>Server</Label>
-              <Select
-                value={values.serverId}
-                onValueChange={(value) => updateField("serverId", value)}
-                disabled={localDirect}
-              >
-                <SelectTrigger id={fieldIds.serverId} aria-invalid={Boolean(errors.serverId)}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {servers.map((server) => (
-                    <SelectItem key={server.id} value={server.id}>
-                      {server.name} · {server.host}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {localDirect ? (
-                <p className="text-[11px] text-muted-foreground">
-                  Not used for local direct connections.
-                </p>
-              ) : errors.serverId ? (
-                <p className="text-[11px] text-destructive">{errors.serverId}</p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.engine}>Engine</Label>
-              <Select
-                value={values.engine}
-                onValueChange={(value) => handleEngineChange(value as DatabaseEngine)}
-              >
-                <SelectTrigger id={fieldIds.engine}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {engineOptions.map((engine) => (
-                    <SelectItem key={engine} value={engine}>
-                      {DATABASE_ENGINE_LABELS[engine]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.host}>Host</Label>
-              <Input
-                id={fieldIds.host}
-                value={values.host}
-                onChange={(event) => updateField("host", event.currentTarget.value)}
-                placeholder="127.0.0.1"
-                spellCheck={false}
-                aria-invalid={Boolean(errors.host)}
-                aria-describedby={errors.host ? "database-profile-host-error" : undefined}
-              />
-              {errors.host ? (
-                <p id="database-profile-host-error" className="text-[11px] text-destructive">
-                  {errors.host}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.port}>Port</Label>
-              <Input
-                id={fieldIds.port}
-                type="number"
-                min={1}
-                max={65535}
-                value={values.port}
-                onChange={(event) => updateField("port", event.currentTarget.value)}
-                aria-invalid={Boolean(errors.port)}
-                aria-describedby={errors.port ? "database-profile-port-error" : undefined}
-              />
-              {errors.port ? (
-                <p id="database-profile-port-error" className="text-[11px] text-destructive">
-                  {errors.port}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor={fieldIds.socket}>Socket (optional)</Label>
-              <Input
-                id={fieldIds.socket}
-                value={values.socket}
-                onChange={(event) => updateField("socket", event.currentTarget.value)}
-                placeholder="/var/run/postgresql/.s.PGSQL.5432"
-                spellCheck={false}
-                aria-invalid={Boolean(errors.socket)}
-                aria-describedby={
-                  errors.socket ? "database-profile-socket-error" : "database-profile-socket-help"
-                }
-              />
-              {errors.socket ? (
-                <p id="database-profile-socket-error" className="text-[11px] text-destructive">
-                  {errors.socket}
-                </p>
-              ) : (
-                <p
-                  id="database-profile-socket-help"
-                  className="text-[11px] leading-relaxed text-muted-foreground"
-                >
-                  Profile note only. Connections always use the Host and Port above; this value does
-                  not change how ServerDesk connects.
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.databaseName}>Database (optional)</Label>
-              <Input
-                id={fieldIds.databaseName}
-                value={values.databaseName}
-                onChange={(event) => updateField("databaseName", event.currentTarget.value)}
-                placeholder="app"
-                spellCheck={false}
-                aria-invalid={Boolean(errors.databaseName)}
-                aria-describedby={
-                  errors.databaseName ? "database-profile-database-error" : undefined
-                }
-              />
-              {errors.databaseName ? (
-                <p id="database-profile-database-error" className="text-[11px] text-destructive">
-                  {errors.databaseName}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.username}>Username</Label>
-              <Input
-                id={fieldIds.username}
-                value={values.username}
-                onChange={(event) => updateField("username", event.currentTarget.value)}
-                placeholder="app"
-                autoComplete="username"
-                spellCheck={false}
-                aria-invalid={Boolean(errors.username)}
-                aria-describedby={errors.username ? "database-profile-username-error" : undefined}
-              />
-              {errors.username ? (
-                <p id="database-profile-username-error" className="text-[11px] text-destructive">
-                  {errors.username}
-                </p>
-              ) : null}
-            </div>
-
-            {values.passwordRequired ? (
-              <div className="space-y-2 sm:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label htmlFor={fieldIds.password}>Database password</Label>
-                  <Badge variant={savedPasswordExists ? "success" : "outline"}>
-                    {savedPasswordExists ? "Password saved" : "No password saved"}
-                  </Badge>
+            {formError ? (
+              <Alert variant="destructive" className="py-2.5">
+                <WarningCircleIcon
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+                <div>
+                  <AlertTitle>Could not save the database profile</AlertTitle>
+                  <AlertDescription>{formError}</AlertDescription>
                 </div>
+              </Alert>
+            ) : null}
+
+            {testState.status === "testing" ? (
+              <Alert variant="info" className="py-2.5" aria-live="polite">
+                <CircleNotchIcon
+                  className="mt-0.5 size-4 shrink-0 animate-spin text-info"
+                  aria-hidden="true"
+                />
+                <div>
+                  <AlertTitle>Testing database connection</AlertTitle>
+                  <AlertDescription>
+                    {localDirect
+                      ? `Connecting directly to ${destination}`
+                      : `Opening an SSH tunnel to ${destination}`}{" "}
+                    and authenticating with {DATABASE_ENGINE_LABELS[values.engine]}. This can take a
+                    few seconds.
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
+            {testState.status === "success" ? (
+              <Alert variant="success" className="py-2.5" aria-live="polite">
+                <CheckCircleIcon
+                  className="mt-0.5 size-4 shrink-0 text-success"
+                  aria-hidden="true"
+                />
+                <div>
+                  <AlertTitle>Connection test passed</AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      {testState.result.version.raw || testState.result.version.version} responded
+                      in {formatLatency(testState.result.latencyMs)}.
+                    </p>
+                    <p className="mt-1">
+                      {testState.result.databaseName
+                        ? `Active database: ${testState.result.databaseName}. `
+                        : "No default database selected. "}
+                      {testState.result.readOnly
+                        ? "The adapter is in read-only mode."
+                        : "The adapter allows writes."}
+                    </p>
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
+            {testState.status === "error" && testError ? (
+              <Alert variant="destructive" className="py-2.5">
+                <WarningCircleIcon
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+                <div>
+                  <AlertTitle>{testError.title}</AlertTitle>
+                  <AlertDescription>
+                    <p>{testState.error.message}</p>
+                    <p className="mt-1">{testState.error.details ?? testError.action}</p>
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor={fieldIds.name}>Profile name</Label>
                 <Input
-                  id={fieldIds.password}
-                  type="password"
-                  value={values.password}
-                  onChange={(event) => updateField("password", event.currentTarget.value)}
-                  placeholder={
-                    savedPasswordExists
-                      ? "Leave blank to keep the saved password"
-                      : "Stored in the OS credential store"
-                  }
-                  autoComplete="new-password"
-                  aria-invalid={Boolean(errors.password)}
+                  id={fieldIds.name}
+                  value={values.name}
+                  onChange={(event) => updateField("name", event.currentTarget.value)}
+                  placeholder="Primary application database"
+                  autoFocus
+                  aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? "database-profile-name-error" : undefined}
+                />
+                {errors.name ? (
+                  <p id="database-profile-name-error" className="text-[11px] text-destructive">
+                    {errors.name}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="database-profile-connection-mode">Connection type</Label>
+                <Select
+                  value={localDirect ? "local" : "ssh"}
+                  onValueChange={(value) => {
+                    if (value === "local") {
+                      updateField("serverId", "");
+                    } else {
+                      updateField(
+                        "serverId",
+                        values.serverId || activeServerId || servers[0]?.id || "",
+                      );
+                    }
+                  }}
+                >
+                  <SelectTrigger id="database-profile-connection-mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="local">Local database · direct loopback</SelectItem>
+                    <SelectItem value="ssh">Server database · SSH tunnel</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Local mode connects only to a database listening on this computer. It does not
+                  require an active ServerDesk server session.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.serverId}>Server</Label>
+                <Select
+                  value={values.serverId}
+                  onValueChange={(value) => updateField("serverId", value)}
+                  disabled={localDirect}
+                >
+                  <SelectTrigger id={fieldIds.serverId} aria-invalid={Boolean(errors.serverId)}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {servers.map((server) => (
+                      <SelectItem key={server.id} value={server.id}>
+                        {server.name} · {server.host}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {localDirect ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Not used for local direct connections.
+                  </p>
+                ) : errors.serverId ? (
+                  <p className="text-[11px] text-destructive">{errors.serverId}</p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.engine}>Engine</Label>
+                <Select
+                  value={values.engine}
+                  onValueChange={(value) => handleEngineChange(value as DatabaseEngine)}
+                >
+                  <SelectTrigger id={fieldIds.engine}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {engineOptions.map((engine) => (
+                      <SelectItem key={engine} value={engine}>
+                        {DATABASE_ENGINE_LABELS[engine]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.host}>Host</Label>
+                <Input
+                  id={fieldIds.host}
+                  value={values.host}
+                  onChange={(event) => updateField("host", event.currentTarget.value)}
+                  placeholder="127.0.0.1"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errors.host)}
+                  aria-describedby={errors.host ? "database-profile-host-error" : undefined}
+                />
+                {errors.host ? (
+                  <p id="database-profile-host-error" className="text-[11px] text-destructive">
+                    {errors.host}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.port}>Port</Label>
+                <Input
+                  id={fieldIds.port}
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={values.port}
+                  onChange={(event) => updateField("port", event.currentTarget.value)}
+                  aria-invalid={Boolean(errors.port)}
+                  aria-describedby={errors.port ? "database-profile-port-error" : undefined}
+                />
+                {errors.port ? (
+                  <p id="database-profile-port-error" className="text-[11px] text-destructive">
+                    {errors.port}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor={fieldIds.socket}>Socket (optional)</Label>
+                <Input
+                  id={fieldIds.socket}
+                  value={values.socket}
+                  onChange={(event) => updateField("socket", event.currentTarget.value)}
+                  placeholder="/var/run/postgresql/.s.PGSQL.5432"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errors.socket)}
                   aria-describedby={
-                    errors.password
-                      ? "database-profile-password-error"
-                      : "database-profile-password-help"
+                    errors.socket ? "database-profile-socket-error" : "database-profile-socket-help"
                   }
                 />
-                {errors.password ? (
-                  <p id="database-profile-password-error" className="text-[11px] text-destructive">
-                    {errors.password}
+                {errors.socket ? (
+                  <p id="database-profile-socket-error" className="text-[11px] text-destructive">
+                    {errors.socket}
                   </p>
                 ) : (
                   <p
-                    id="database-profile-password-help"
+                    id="database-profile-socket-help"
                     className="text-[11px] leading-relaxed text-muted-foreground"
                   >
-                    {savedPasswordExists
-                      ? "The saved password is never loaded into this form. Enter a new password only to replace it."
-                      : "The password is written to the OS credential store and is never shown again."}
+                    Profile note only. Connections always use the Host and Port above; this value
+                    does not change how ServerDesk connects.
                   </p>
                 )}
               </div>
-            ) : null}
 
-            <div className="flex items-start gap-2.5 rounded-md border border-border bg-muted/25 px-3 py-2.5 sm:col-span-2">
-              <input
-                id="database-profile-no-password"
-                type="checkbox"
-                checked={!values.passwordRequired}
-                onChange={(event) => {
-                  updateField("passwordRequired", !event.currentTarget.checked);
-                  if (event.currentTarget.checked) {
-                    updateField("password", "");
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.databaseName}>Database (optional)</Label>
+                <Input
+                  id={fieldIds.databaseName}
+                  value={values.databaseName}
+                  onChange={(event) => updateField("databaseName", event.currentTarget.value)}
+                  placeholder="app"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errors.databaseName)}
+                  aria-describedby={
+                    errors.databaseName ? "database-profile-database-error" : undefined
                   }
-                }}
-                className="mt-0.5 size-3.5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              />
-              <div className="min-w-0">
-                <Label htmlFor="database-profile-no-password">No password</Label>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  Connect without a database password, for example PostgreSQL trust or a loopback
-                  account with an empty password. No credential is saved, and switching to this
-                  option removes a saved password when the profile is saved.
+                />
+                {errors.databaseName ? (
+                  <p id="database-profile-database-error" className="text-[11px] text-destructive">
+                    {errors.databaseName}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.username}>Username</Label>
+                <Input
+                  id={fieldIds.username}
+                  value={values.username}
+                  onChange={(event) => updateField("username", event.currentTarget.value)}
+                  placeholder="app"
+                  autoComplete="username"
+                  spellCheck={false}
+                  aria-invalid={Boolean(errors.username)}
+                  aria-describedby={errors.username ? "database-profile-username-error" : undefined}
+                />
+                {errors.username ? (
+                  <p id="database-profile-username-error" className="text-[11px] text-destructive">
+                    {errors.username}
+                  </p>
+                ) : null}
+              </div>
+
+              {values.passwordRequired ? (
+                <div className="space-y-2 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor={fieldIds.password}>Database password</Label>
+                    <Badge variant={savedPasswordExists ? "success" : "outline"}>
+                      {savedPasswordExists ? "Password saved" : "No password saved"}
+                    </Badge>
+                  </div>
+                  <Input
+                    id={fieldIds.password}
+                    type="password"
+                    value={values.password}
+                    onChange={(event) => updateField("password", event.currentTarget.value)}
+                    placeholder={
+                      savedPasswordExists
+                        ? "Leave blank to keep the saved password"
+                        : "Stored in the OS credential store"
+                    }
+                    autoComplete="new-password"
+                    aria-invalid={Boolean(errors.password)}
+                    aria-describedby={
+                      errors.password
+                        ? "database-profile-password-error"
+                        : "database-profile-password-help"
+                    }
+                  />
+                  {errors.password ? (
+                    <p
+                      id="database-profile-password-error"
+                      className="text-[11px] text-destructive"
+                    >
+                      {errors.password}
+                    </p>
+                  ) : (
+                    <p
+                      id="database-profile-password-help"
+                      className="text-[11px] leading-relaxed text-muted-foreground"
+                    >
+                      {savedPasswordExists
+                        ? "The saved password is never loaded into this form. Enter a new password only to replace it."
+                        : "The password is written to the OS credential store and is never shown again."}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="flex items-start gap-2.5 rounded-md border border-border bg-muted/25 px-3 py-2.5 sm:col-span-2">
+                <input
+                  id="database-profile-no-password"
+                  type="checkbox"
+                  checked={!values.passwordRequired}
+                  onChange={(event) => {
+                    updateField("passwordRequired", !event.currentTarget.checked);
+                    if (event.currentTarget.checked) {
+                      updateField("password", "");
+                    }
+                  }}
+                  className="mt-0.5 size-3.5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                />
+                <div className="min-w-0">
+                  <Label htmlFor="database-profile-no-password">No password</Label>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                    Connect without a database password, for example PostgreSQL trust or a loopback
+                    account with an empty password. No credential is saved, and switching to this
+                    option removes a saved password when the profile is saved.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={fieldIds.sslMode}>SSL mode</Label>
+                <Select
+                  value={values.sslMode}
+                  onValueChange={(value) =>
+                    updateField("sslMode", value as DatabaseSslMode | "default")
+                  }
+                >
+                  <SelectTrigger id={fieldIds.sslMode}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sslModeOptions.map((mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {DATABASE_SSL_MODE_LABELS[mode]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  TLS is negotiated between the database driver and the server inside the SSH
+                  tunnel.
                 </p>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-md border border-border bg-muted/25 px-3 py-2.5">
+                <input
+                  id="database-profile-read-only"
+                  type="checkbox"
+                  checked={values.readOnly}
+                  onChange={(event) => updateField("readOnly", event.currentTarget.checked)}
+                  className="mt-0.5 size-3.5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                />
+                <div className="min-w-0">
+                  <Label htmlFor="database-profile-read-only">Read-only connection</Label>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                    The adapter rejects writes for this profile. Use it for exploration and
+                    reporting.
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor={fieldIds.sslMode}>SSL mode</Label>
-              <Select
-                value={values.sslMode}
-                onValueChange={(value) =>
-                  updateField("sslMode", value as DatabaseSslMode | "default")
-                }
-              >
-                <SelectTrigger id={fieldIds.sslMode}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sslModeOptions.map((mode) => (
-                    <SelectItem key={mode} value={mode}>
-                      {DATABASE_SSL_MODE_LABELS[mode]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                TLS is negotiated between the database driver and the server inside the SSH tunnel.
-              </p>
-            </div>
-
-            <div className="flex items-start gap-2.5 rounded-md border border-border bg-muted/25 px-3 py-2.5">
-              <input
-                id="database-profile-read-only"
-                type="checkbox"
-                checked={values.readOnly}
-                onChange={(event) => updateField("readOnly", event.currentTarget.checked)}
-                className="mt-0.5 size-3.5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              />
-              <div className="min-w-0">
-                <Label htmlFor="database-profile-read-only">Read-only connection</Label>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  The adapter rejects writes for this profile. Use it for exploration and reporting.
-                </p>
+            <Alert variant="info" className="py-2.5">
+              <InfoIcon className="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+              <div>
+                <AlertTitle>
+                  {localDirect ? "Direct local database connection" : "SSH local-forward tunnel"}
+                </AlertTitle>
+                <AlertDescription>
+                  {localDirect
+                    ? "The database listener must be on localhost, 127.0.0.1, or ::1. Testing connects directly and does not open an SSH session."
+                    : "The database listener stays bound to 127.0.0.1 inside the SSH session. Testing opens a transient tunnel and closes it before returning."}
+                </AlertDescription>
               </div>
-            </div>
+            </Alert>
           </div>
 
-          <Alert variant="info" className="py-2.5">
-            <InfoIcon className="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
-            <div>
-              <AlertTitle>
-                {localDirect ? "Direct local database connection" : "SSH local-forward tunnel"}
-              </AlertTitle>
-              <AlertDescription>
-                {localDirect
-                  ? "The database listener must be on localhost, 127.0.0.1, or ::1. Testing connects directly and does not open an SSH session."
-                  : "The database listener stays bound to 127.0.0.1 inside the SSH session. Testing opens a transient tunnel and closes it before returning."}
-              </AlertDescription>
-            </div>
-          </Alert>
-
-          <DialogFooter className="sticky bottom-0 z-10 border-t border-border bg-card pt-3">
+          <DialogFooter className="shrink-0 border-t border-border bg-card px-6 py-4">
             <Button
               type="button"
               variant="secondary"
