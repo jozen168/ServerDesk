@@ -1081,11 +1081,11 @@ export function DatabaseSqlWorkspace({
           </span>
           <span
             className="hidden truncate font-mono text-[10px] text-muted-foreground md:inline"
-            title={`${formatDatabaseEndpoint(tab.host, tab.port, tab.socket)} · ${workspaceTab.sqlTabs.length} query tab${
+            title={`${formatDatabaseEndpoint(tab.host, tab.port)} · ${workspaceTab.sqlTabs.length} query tab${
               workspaceTab.sqlTabs.length === 1 ? "" : "s"
             }`}
           >
-            {formatDatabaseEndpoint(tab.host, tab.port, tab.socket)}
+            {formatDatabaseEndpoint(tab.host, tab.port)}
           </span>
           <div className="ml-auto">
             <ReadOnlyControl

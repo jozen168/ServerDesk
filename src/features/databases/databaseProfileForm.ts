@@ -225,15 +225,7 @@ export function databaseProfileInputFromForm(
   };
 }
 
-export function formatDatabaseEndpoint(
-  host: string,
-  port: number | string,
-  socket?: string | null,
-): string {
-  if (socket && socket.trim().length > 0) {
-    return socket.trim();
-  }
-
+export function formatDatabaseEndpoint(host: string, port: number | string): string {
   const trimmedHost = host.trim();
   const formattedHost = trimmedHost.includes(":") ? `[${trimmedHost}]` : trimmedHost;
   return `${formattedHost}:${String(port).trim()}`;

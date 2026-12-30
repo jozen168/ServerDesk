@@ -165,7 +165,7 @@ function DatabaseConnectionList({
           const isBusy = busy[profile.id] ?? false;
           const connectionError = snapshot?.error ? describeConnectionError(snapshot.error) : null;
           const server = servers.find((entry) => entry.id === profile.serverId);
-          const endpoint = formatDatabaseEndpoint(profile.host, profile.port, profile.socket);
+          const endpoint = formatDatabaseEndpoint(profile.host, profile.port);
           const version = snapshot?.version?.version ?? testResult?.version.version;
           const rawVersion = snapshot?.version?.raw ?? testResult?.version.raw;
           const activeDatabase = snapshot?.databaseName ?? profile.databaseName;
