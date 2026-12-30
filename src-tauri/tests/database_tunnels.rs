@@ -706,6 +706,7 @@ async fn profile_deletion_closes_the_tunnel_before_removing_metadata() {
             database_name: Some("app".to_string()),
             username: "app".to_string(),
             credential_ref: Some("serverdesk:db:fixture".to_string()),
+            password_required: true,
             read_only: false,
             ssl_mode: None,
         })

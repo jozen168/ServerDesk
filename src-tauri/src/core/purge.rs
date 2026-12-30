@@ -160,6 +160,7 @@ mod tests {
                 credential_ref: Some(
                     "serverdesk:db:00000000-0000-4000-8000-000000000001".to_string(),
                 ),
+                password_required: true,
                 read_only: true,
                 ssl_mode: Some("require".to_string()),
             })

@@ -41,8 +41,8 @@ import {
   validateDatabaseProfileForm,
 } from "@/features/databases/databaseProfileForm";
 import type {
+  DatabaseProfileFormErrorField,
   DatabaseProfileFormErrors,
-  DatabaseProfileFormField,
   DatabaseProfileFormValues,
 } from "@/features/databases/databaseProfileForm";
 import { describeConnectionError } from "@/lib/connectionErrors";
@@ -73,7 +73,7 @@ type DatabaseProfileDialogProps = {
   onSaved?: (profile: DatabaseProfile) => void;
 };
 
-const fieldIds: Record<Exclude<DatabaseProfileFormField, "readOnly">, string> = {
+const fieldIds: Record<DatabaseProfileFormErrorField, string> = {
   name: "database-profile-name",
   serverId: "database-profile-server",
   engine: "database-profile-engine",
@@ -175,7 +175,7 @@ function DatabaseProfileDialog({
       return;
     }
 
-    if (!values.password && !savedPasswordExists) {
+    if (values.passwordRequired && !values.password && !savedPasswordExists) {
       setTestState({
         status: "error",
         error: {
@@ -555,45 +555,70 @@ function DatabaseProfileDialog({
               ) : null}
             </div>
 
-            <div className="space-y-2 sm:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label htmlFor={fieldIds.password}>Database password</Label>
-                <Badge variant={savedPasswordExists ? "success" : "outline"}>
-                  {savedPasswordExists ? "Password saved" : "No password saved"}
-                </Badge>
+            {values.passwordRequired ? (
+              <div className="space-y-2 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor={fieldIds.password}>Database password</Label>
+                  <Badge variant={savedPasswordExists ? "success" : "outline"}>
+                    {savedPasswordExists ? "Password saved" : "No password saved"}
+                  </Badge>
+                </div>
+                <Input
+                  id={fieldIds.password}
+                  type="password"
+                  value={values.password}
+                  onChange={(event) => updateField("password", event.currentTarget.value)}
+                  placeholder={
+                    savedPasswordExists
+                      ? "Leave blank to keep the saved password"
+                      : "Stored in the OS credential store"
+                  }
+                  autoComplete="new-password"
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={
+                    errors.password
+                      ? "database-profile-password-error"
+                      : "database-profile-password-help"
+                  }
+                />
+                {errors.password ? (
+                  <p id="database-profile-password-error" className="text-[11px] text-destructive">
+                    {errors.password}
+                  </p>
+                ) : (
+                  <p
+                    id="database-profile-password-help"
+                    className="text-[11px] leading-relaxed text-muted-foreground"
+                  >
+                    {savedPasswordExists
+                      ? "The saved password is never loaded into this form. Enter a new password only to replace it."
+                      : "The password is written to the OS credential store and is never shown again."}
+                  </p>
+                )}
               </div>
-              <Input
-                id={fieldIds.password}
-                type="password"
-                value={values.password}
-                onChange={(event) => updateField("password", event.currentTarget.value)}
-                placeholder={
-                  savedPasswordExists
-                    ? "Leave blank to keep the saved password"
-                    : "Stored in the OS credential store"
-                }
-                autoComplete="new-password"
-                aria-invalid={Boolean(errors.password)}
-                aria-describedby={
-                  errors.password
-                    ? "database-profile-password-error"
-                    : "database-profile-password-help"
-                }
+            ) : null}
+
+            <div className="flex items-start gap-2.5 rounded-md border border-border bg-muted/25 px-3 py-2.5 sm:col-span-2">
+              <input
+                id="database-profile-no-password"
+                type="checkbox"
+                checked={!values.passwordRequired}
+                onChange={(event) => {
+                  updateField("passwordRequired", !event.currentTarget.checked);
+                  if (event.currentTarget.checked) {
+                    updateField("password", "");
+                  }
+                }}
+                className="mt-0.5 size-3.5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               />
-              {errors.password ? (
-                <p id="database-profile-password-error" className="text-[11px] text-destructive">
-                  {errors.password}
+              <div className="min-w-0">
+                <Label htmlFor="database-profile-no-password">No password</Label>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Connect without a database password, for example PostgreSQL trust or a loopback
+                  account with an empty password. No credential is saved, and switching to this
+                  option removes a saved password when the profile is saved.
                 </p>
-              ) : (
-                <p
-                  id="database-profile-password-help"
-                  className="text-[11px] leading-relaxed text-muted-foreground"
-                >
-                  {savedPasswordExists
-                    ? "The saved password is never loaded into this form. Enter a new password only to replace it."
-                    : "The password is written to the OS credential store and is never shown again."}
-                </p>
-              )}
+              </div>
             </div>
 
             <div className="space-y-2">

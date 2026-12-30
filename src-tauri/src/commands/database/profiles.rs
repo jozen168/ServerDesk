@@ -108,6 +108,7 @@ fn connection_details_changed(existing: &DatabaseConnection, updated: &DatabaseC
         || existing.socket != updated.socket
         || existing.database_name != updated.database_name
         || existing.username != updated.username
+        || existing.password_required != updated.password_required
         || existing.read_only != updated.read_only
         || existing.ssl_mode != updated.ssl_mode
 }
@@ -185,23 +186,32 @@ pub async fn test_database_profile_draft(
         return Err(AppError::not_found("Server profile not found."));
     }
 
-    let password = match input.password.as_deref() {
-        Some(password) if !password.is_empty() => DatabasePassword::new(password.to_string()),
-        _ => match profile_id.as_deref() {
-            Some(id) => {
-                let profile = load_profile(database.inner(), id)?;
-                saved_password(
-                    credentials.inner().as_ref(),
-                    credential_index.inner(),
-                    &profile,
-                )?
-            }
-            None => {
-                return Err(AppError::credential_missing(
-                    "Enter the database password before testing this profile.",
-                ));
-            }
-        },
+    let password = if !validated.password_required {
+        DatabasePassword::new(String::new())
+    } else {
+        match input.password.as_deref() {
+            Some(password) if !password.is_empty() => DatabasePassword::new(password.to_string()),
+            _ => match profile_id.as_deref() {
+                Some(id) => {
+                    let profile = load_profile(database.inner(), id)?;
+                    if !profile.password_required {
+                        return Err(AppError::credential_missing(
+                            "Enter the database password before testing this profile.",
+                        ));
+                    }
+                    saved_password(
+                        credentials.inner().as_ref(),
+                        credential_index.inner(),
+                        &profile,
+                    )?
+                }
+                None => {
+                    return Err(AppError::credential_missing(
+                        "Enter the database password before testing this profile.",
+                    ));
+                }
+            },
+        }
     };
 
     let id = profile_id.unwrap_or_else(|| "draft".to_string());
@@ -217,6 +227,7 @@ pub async fn test_database_profile_draft(
         database_name: validated.database_name,
         username: validated.username,
         credential_ref: None,
+        password_required: validated.password_required,
         read_only: validated.read_only,
         ssl_mode: validated.ssl_mode.map(|mode| mode.as_str().to_string()),
         created_at: 0,
@@ -346,6 +357,9 @@ fn saved_password(
     credential_index: &CredentialIndex,
     profile: &DatabaseConnection,
 ) -> Result<DatabasePassword, AppError> {
+    if !profile.password_required {
+        return Ok(DatabasePassword::new(String::new()));
+    }
     let reference = profile.credential_ref.as_deref().ok_or_else(|| {
         AppError::credential_missing(
             "No database password is saved for this profile. Save the password again.",
@@ -354,4 +368,57 @@ fn saved_password(
     let secret = DatabaseCredentialService::new(credentials, credential_index).read(reference)?;
 
     Ok(DatabasePassword::new(secret))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        core::credentials::MemoryCredentialStore,
+        storage::{DatabaseConnectionMode, DatabaseEngine},
+    };
+
+    fn profile(password_required: bool, credential_ref: Option<&str>) -> DatabaseConnection {
+        DatabaseConnection {
+            id: "profile-1".to_string(),
+            server_id: String::new(),
+            connection_mode: DatabaseConnectionMode::LocalDirect,
+            name: "Local".to_string(),
+            engine: DatabaseEngine::Postgresql,
+            host: "127.0.0.1".to_string(),
+            port: 5432,
+            socket: None,
+            database_name: Some("app".to_string()),
+            username: "app".to_string(),
+            credential_ref: credential_ref.map(str::to_string),
+            password_required,
+            read_only: false,
+            ssl_mode: None,
+            created_at: 1,
+            updated_at: 1,
+            last_used_at: None,
+        }
+    }
+
+    #[test]
+    fn passwordless_profiles_connect_with_an_empty_password_and_no_credential() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let credentials = MemoryCredentialStore::default();
+        let index = CredentialIndex::open(directory.path()).expect("credential index");
+
+        let password =
+            saved_password(&credentials, &index, &profile(false, None)).expect("empty password");
+        assert_eq!(password.expose_secret(), "");
+    }
+
+    #[test]
+    fn password_required_profiles_still_reject_a_missing_credential() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let credentials = MemoryCredentialStore::default();
+        let index = CredentialIndex::open(directory.path()).expect("credential index");
+
+        let error = saved_password(&credentials, &index, &profile(true, None))
+            .expect_err("missing credential");
+        assert_eq!(error.code, crate::core::ErrorCode::CredentialMissing);
+    }
 }

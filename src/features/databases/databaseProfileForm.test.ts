@@ -22,6 +22,7 @@ const profile: DatabaseProfile = {
   databaseName: "app",
   username: "app",
   hasCredential: true,
+  passwordRequired: true,
   readOnly: true,
   sslMode: "required",
   createdAt: 1,
@@ -96,6 +97,7 @@ describe("database profile form", () => {
       username: "app",
       readOnly: true,
       sslMode: null,
+      passwordRequired: true,
       password: "fixture-password",
     });
   });

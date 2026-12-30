@@ -353,6 +353,7 @@ pub struct DatabaseConnection {
     pub database_name: Option<String>,
     pub username: String,
     pub credential_ref: Option<String>,
+    pub password_required: bool,
     pub read_only: bool,
     pub ssl_mode: Option<String>,
     pub created_at: i64,
@@ -372,6 +373,7 @@ pub struct NewDatabaseConnection {
     pub database_name: Option<String>,
     pub username: String,
     pub credential_ref: Option<String>,
+    pub password_required: bool,
     pub read_only: bool,
     pub ssl_mode: Option<String>,
 }

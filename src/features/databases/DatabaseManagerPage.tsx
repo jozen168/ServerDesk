@@ -1080,6 +1080,7 @@ function DatabaseManagerPage() {
           databaseName: activeTab.databaseName,
           username: "",
           hasCredential: false,
+          passwordRequired: true,
           readOnly: activeTab.readOnly,
           sslMode: null,
           createdAt: 0,

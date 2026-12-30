@@ -22,6 +22,7 @@ const primary: DatabaseProfile = {
   databaseName: "app",
   username: "app",
   hasCredential: true,
+  passwordRequired: true,
   readOnly: true,
   sslMode: "required",
   createdAt: 1,

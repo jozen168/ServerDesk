@@ -97,6 +97,7 @@ pub struct DatabaseProfile {
     pub database_name: Option<String>,
     pub username: String,
     pub has_credential: bool,
+    pub password_required: bool,
     pub read_only: bool,
     pub ssl_mode: Option<DatabaseSslMode>,
     pub created_at: i64,
@@ -124,6 +125,7 @@ impl From<DatabaseConnection> for DatabaseProfile {
             database_name: profile.database_name,
             username: profile.username,
             has_credential: profile.credential_ref.is_some(),
+            password_required: profile.password_required,
             read_only: profile.read_only,
             ssl_mode: profile.ssl_mode.as_deref().and_then(DatabaseSslMode::parse),
             created_at: profile.created_at,
@@ -149,10 +151,18 @@ pub struct DatabaseProfileInput {
     pub username: String,
     pub read_only: bool,
     pub ssl_mode: Option<DatabaseSslMode>,
+    /// Whether the database account authenticates with a password. Existing
+    /// callers that omit the field keep requiring one.
+    #[serde(default = "default_password_required")]
+    pub password_required: bool,
     /// New password. `None` keeps the saved credential on update and is
     /// allowed on create for metadata-only profiles.
     #[serde(default)]
     pub password: Option<String>,
+}
+
+fn default_password_required() -> bool {
+    true
 }
 
 impl fmt::Debug for DatabaseProfileInput {
@@ -272,6 +282,11 @@ impl DatabaseProfileInput {
                 "The database password cannot be empty.",
             ));
         }
+        if !self.password_required && self.password.is_some() {
+            return Err(AppError::validation(
+                "A profile without a password cannot also save a password.",
+            ));
+        }
 
         Ok(ValidatedDatabaseProfile {
             server_id,
@@ -285,6 +300,7 @@ impl DatabaseProfileInput {
             username,
             read_only: self.read_only,
             ssl_mode: self.ssl_mode,
+            password_required: self.password_required,
         })
     }
 }
@@ -302,6 +318,7 @@ pub struct ValidatedDatabaseProfile {
     pub username: String,
     pub read_only: bool,
     pub ssl_mode: Option<DatabaseSslMode>,
+    pub password_required: bool,
 }
 
 impl ValidatedDatabaseProfile {
@@ -317,6 +334,7 @@ impl ValidatedDatabaseProfile {
             database_name: self.database_name,
             username: self.username,
             credential_ref,
+            password_required: self.password_required,
             read_only: self.read_only,
             ssl_mode: self.ssl_mode.map(|mode| mode.as_str().to_string()),
         }
@@ -375,8 +393,8 @@ impl<'a> DatabaseProfileService<'a> {
 
         let credential_service = DatabaseCredentialService::new(self.credentials, self.index);
         let credential_ref = match input.password.as_deref() {
-            Some(password) => Some(credential_service.create(password)?),
-            None => None,
+            Some(password) if input.password_required => Some(credential_service.create(password)?),
+            _ => None,
         };
 
         match self
@@ -410,23 +428,30 @@ impl<'a> DatabaseProfileService<'a> {
         let mut credential_ref = existing.credential_ref.clone();
         let mut created_reference = None;
         let mut previous_secret = None;
+        let mut removed_reference = None;
 
-        if let Some(password) = input.password.as_deref() {
-            match credential_ref.as_deref() {
-                Some(reference) => {
-                    // Keep the old secret in memory only long enough to undo a
-                    // failed metadata update, then let it drop. A missing
-                    // secret is healed by `replace` and simply has no value to
-                    // restore.
-                    previous_secret = credential_service.read(reference).ok();
-                    credential_service.replace(reference, password)?;
-                }
-                None => {
-                    let reference = credential_service.create(password)?;
-                    credential_ref = Some(reference.clone());
-                    created_reference = Some(reference);
+        if input.password_required {
+            if let Some(password) = input.password.as_deref() {
+                match credential_ref.as_deref() {
+                    Some(reference) => {
+                        // Keep the old secret in memory only long enough to undo a
+                        // failed metadata update, then let it drop. A missing
+                        // secret is healed by `replace` and simply has no value to
+                        // restore.
+                        previous_secret = credential_service.read(reference).ok();
+                        credential_service.replace(reference, password)?;
+                    }
+                    None => {
+                        let reference = credential_service.create(password)?;
+                        credential_ref = Some(reference.clone());
+                        created_reference = Some(reference);
+                    }
                 }
             }
+        } else if let Some(reference) = credential_ref.take() {
+            previous_secret = credential_service.read(&reference).ok();
+            credential_service.delete(&reference)?;
+            removed_reference = Some(reference);
         }
 
         match self
@@ -438,11 +463,11 @@ impl<'a> DatabaseProfileService<'a> {
                 if let Some(reference) = created_reference.as_deref() {
                     let _ = credential_service.delete(reference);
                 }
-                if let (Some(previous_secret), Some(reference)) = (
+                if let (Some(secret), Some(reference)) = (
                     previous_secret.as_deref(),
-                    existing.credential_ref.as_deref(),
+                    removed_reference.or(existing.credential_ref).as_deref(),
                 ) {
-                    let _ = credential_service.replace(reference, previous_secret);
+                    let _ = credential_service.replace(reference, secret);
                 }
                 Err(map_storage_error(error))
             }
@@ -738,6 +763,7 @@ mod tests {
             username: " app ".to_string(),
             read_only: true,
             ssl_mode: Some(DatabaseSslMode::VerifyCa),
+            password_required: true,
             password: Some("fixture-password".to_string()),
         }
     }
@@ -879,6 +905,7 @@ mod tests {
             database_name: Some("app".to_string()),
             username: "app".to_string(),
             credential_ref: Some("serverdesk:db:secret-reference".to_string()),
+            password_required: true,
             read_only: true,
             ssl_mode: Some("required".to_string()),
             created_at: 1,

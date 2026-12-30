@@ -34,8 +34,11 @@ tooling remains available for SSH-tunneled profiles only.
 
 Choose **Local database · direct loopback** in the profile dialog. Leave the
 Server field unused and enter the local database's TCP port, username, and
-password. Local profiles can be created, tested, connected, browsed, queried,
-and disconnected without any saved server profile or active SSH session.
+password. Select **No password** when the account expects none, such as a
+PostgreSQL `trust` rule on loopback or a local MySQL user with an empty
+password. No credential is stored for that profile. Local profiles can be
+created, tested, connected, browsed, queried, and disconnected without any
+saved server profile or active SSH session.
 
 The backend validates the host again before the driver connects and accepts
 only `localhost`, `127.0.0.1`, or `::1` (with `localhost` normalized to
@@ -210,19 +213,19 @@ by the SSH server, not by your desktop.
 2. Open **Databases**.
 3. Select **Add connection** and fill in the profile:
 
-   | Field             | What to enter                                                                                                       |
-   | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-   | Profile name      | A name for this saved connection. Names are unique per server, case-insensitively.                                  |
-   | Server            | The existing ServerDesk server profile whose SSH session carries the tunnel.                                        |
-   | Engine            | **MySQL** (also used for MariaDB) or **PostgreSQL**. The default port changes to 3306 or 5432.                      |
-   | Host              | The database address as seen from the SSH server. Use `127.0.0.1` when the database runs on the SSH server itself.  |
-   | Port              | The database TCP port. Defaults are 3306 for MySQL/MariaDB and 5432 for PostgreSQL.                                 |
-   | Socket (optional) | A Unix socket path recorded for context only. It is not used to connect.                                            |
-   | Database          | A default database. PostgreSQL connects to this catalog; see [PostgreSQL catalog scope](#postgresql-catalog-scope). |
-   | Username          | The saved database account, not the SSH account.                                                                    |
-   | Password          | The database password. It is written to the OS credential store, not SQLite, and is never shown again.              |
-   | SSL mode          | The TLS behavior inside the tunnel. **Engine default** is usually the safest initial choice.                        |
-   | Read-only         | Enforces a read-only profile in ServerDesk. It is not a substitute for database grants.                             |
+   | Field             | What to enter                                                                                                                                                                                                 |
+   | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Profile name      | A name for this saved connection. Names are unique per server, case-insensitively.                                                                                                                            |
+   | Server            | The existing ServerDesk server profile whose SSH session carries the tunnel.                                                                                                                                  |
+   | Engine            | **MySQL** (also used for MariaDB) or **PostgreSQL**. The default port changes to 3306 or 5432.                                                                                                                |
+   | Host              | The database address as seen from the SSH server. Use `127.0.0.1` when the database runs on the SSH server itself.                                                                                            |
+   | Port              | The database TCP port. Defaults are 3306 for MySQL/MariaDB and 5432 for PostgreSQL.                                                                                                                           |
+   | Socket (optional) | A Unix socket path recorded for context only. It is not used to connect.                                                                                                                                      |
+   | Database          | A default database. PostgreSQL connects to this catalog; see [PostgreSQL catalog scope](#postgresql-catalog-scope).                                                                                           |
+   | Username          | The saved database account, not the SSH account.                                                                                                                                                              |
+   | Password          | The database password. It is written to the OS credential store, not SQLite, and is never shown again. Select **No password** for accounts that authenticate without one; saving removes any stored password. |
+   | SSL mode          | The TLS behavior inside the tunnel. **Engine default** is usually the safest initial choice.                                                                                                                  |
+   | Read-only         | Enforces a read-only profile in ServerDesk. It is not a substitute for database grants.                                                                                                                       |
 
 4. Select **Test connection**. Testing opens a transient tunnel, authenticates,
    reads the engine version, and closes the transient tunnel before returning.
@@ -929,6 +932,7 @@ Typical code: `database_auth`.
 - For MySQL, confirm the account's authentication plugin is supported by the
   server and client. A password reset in the server does not update the saved
   credential; edit the profile and enter the new password.
+- A profile marked **No password** connects with an empty password. If the server rejects it, check its authentication rules or clear the option and save a password. A profile that requires a password still fails when its saved credential is missing.
 - A saved password that is missing or locked in the OS credential store
   produces a credential error before the database connection starts. Unlock
   the keyring or re-enter the password.

@@ -1126,6 +1126,7 @@ fn new_profile(server_id: &str) -> NewDatabaseConnection {
         database_name: Some(DATABASE.to_string()),
         username: "app".to_string(),
         credential_ref: Some("serverdesk:db:00000000-0000-4000-8000-000000000001".to_string()),
+        password_required: true,
         read_only: true,
         ssl_mode: Some("preferred".to_string()),
     }
