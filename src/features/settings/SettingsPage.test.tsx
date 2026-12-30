@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { DEFAULT_PREFERENCES } from "@/lib/preferences";
 import { usePreferencesStore } from "@/stores/preferencesStore";
+import { useServerStore } from "@/stores/serverStore";
 
 describe("SettingsPage", () => {
   beforeEach(() => {
@@ -62,5 +63,44 @@ describe("SettingsPage", () => {
     });
 
     expect(usePreferencesStore.getState().error).toContain("between 5 and 300 seconds");
+  });
+
+  it("shows the last active server name and a clear message for a deleted server", () => {
+    usePreferencesStore.setState({
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        lastActiveServerId: "server-1",
+      },
+    });
+    useServerStore.setState({
+      servers: [
+        {
+          id: "server-1",
+          name: "Production",
+          host: "198.51.100.24",
+          port: 22,
+          username: "deploy",
+          authType: "password",
+          credentialRef: null,
+          groupName: null,
+          tags: [],
+          notes: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      status: "ready",
+      error: null,
+    });
+    const { rerender } = render(<SettingsPage />);
+
+    expect(screen.getByText("Production · 198.51.100.24")).toBeInTheDocument();
+    expect(screen.queryByText("server-1")).not.toBeInTheDocument();
+
+    useServerStore.setState({ servers: [], status: "ready", error: null });
+    rerender(<SettingsPage />);
+
+    expect(screen.getByText("Server no longer exists")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
   });
 });

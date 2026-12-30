@@ -27,6 +27,7 @@ import { UpdateSettingsSection } from "@/features/settings/UpdateSettingsSection
 import { MIN_MONITORING_INTERVAL_SECONDS } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferencesStore";
+import { useServerStore } from "@/stores/serverStore";
 import type { ThemePreference } from "@/types/contracts";
 
 type ThemeOption = {
@@ -60,6 +61,7 @@ const themeOptions: ThemeOption[] = [
 const intervalOptions = [5, 10, 15, 30, 60, 120, 300];
 
 function SettingsPage() {
+  const servers = useServerStore((state) => state.servers);
   const preferences = usePreferencesStore((state) => state.preferences);
   const status = usePreferencesStore((state) => state.status);
   const error = usePreferencesStore((state) => state.error);
@@ -71,6 +73,10 @@ function SettingsPage() {
   const intervals = Array.from(
     new Set([...intervalOptions, preferences.monitoringIntervalSeconds]),
   ).sort((left, right) => left - right);
+
+  const lastActiveServer = preferences.lastActiveServerId
+    ? servers.find((server) => server.id === preferences.lastActiveServerId)
+    : undefined;
 
   return (
     <div className="max-w-4xl space-y-8">
@@ -194,8 +200,12 @@ function SettingsPage() {
               <HardDrivesIcon className="size-4 text-muted-foreground" aria-hidden="true" />
               Last active server
             </div>
-            <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-              {preferences.lastActiveServerId ?? "None selected"}
+            <div className="mt-1 truncate text-[11px] text-muted-foreground">
+              {!preferences.lastActiveServerId
+                ? "None selected"
+                : lastActiveServer
+                  ? `${lastActiveServer.name} · ${lastActiveServer.host}`
+                  : "Server no longer exists"}
             </div>
           </div>
           {preferences.lastActiveServerId ? (
