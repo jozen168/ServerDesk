@@ -2315,4 +2315,36 @@ describe("DatabaseManagerPage", () => {
       expect(useDatabaseProfileStore.getState().status[LOCAL_DATABASE_PROFILE_KEY]).toBe("ready"),
     );
   });
+
+  it("keeps fullscreen open when Escape closes a dialog", async () => {
+    const user = userEvent.setup();
+    useConnectedServer();
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Open database workspace in fullscreen" }));
+    expect(document.body).toHaveClass("database-workspace-fullscreen");
+    await user.click(screen.getAllByRole("button", { name: "Add connection" })[0]!);
+    expect(
+      await screen.findByRole("dialog", { name: "Add database connection" }),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Add database connection" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(document.body).toHaveClass("database-workspace-fullscreen");
+    expect(
+      screen.getByRole("button", { name: "Exit fullscreen database workspace" }),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(document.body).not.toHaveClass("database-workspace-fullscreen"));
+    expect(
+      screen.getByRole("button", { name: "Open database workspace in fullscreen" }),
+    ).toBeInTheDocument();
+  });
 });

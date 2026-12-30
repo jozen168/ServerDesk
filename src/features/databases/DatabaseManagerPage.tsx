@@ -1446,9 +1446,17 @@ function DatabaseManagerPage() {
     document.body.style.overflow = "hidden";
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setWorkspaceFullscreen(false);
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
       }
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      setWorkspaceFullscreen(false);
     }
 
     window.addEventListener("keydown", handleKeyDown);
