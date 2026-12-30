@@ -18,7 +18,7 @@ import {
   updateDatabaseSavedQuery,
 } from "@/services/databaseHistory";
 import { useDatabaseHistoryStore } from "@/stores/databaseHistoryStore";
-import { useDatabaseProfileStore } from "@/stores/databaseProfileStore";
+import { LOCAL_DATABASE_PROFILE_KEY, useDatabaseProfileStore } from "@/stores/databaseProfileStore";
 import { useDatabaseQueryStore } from "@/stores/databaseQueryStore";
 import { useDatabaseWorkspaceStore } from "@/stores/databaseWorkspaceStore";
 import type {
@@ -605,5 +605,50 @@ describe("DatabaseSqlWorkspace", () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('id\tname\n1\tAnn, "Ace"');
     });
+  });
+
+  it("labels query history for local direct profiles with the profile name", async () => {
+    const localProfile: DatabaseProfile = {
+      ...profile,
+      id: "local-1",
+      serverId: "",
+      connectionMode: "local_direct",
+      name: "Local development",
+    };
+    useDatabaseWorkspaceStore.setState({ tabs: {}, order: [], activeTabId: null });
+    useDatabaseProfileStore.setState({
+      profiles: { [LOCAL_DATABASE_PROFILE_KEY]: [localProfile] },
+    });
+    vi.mocked(listDatabaseQueryHistory).mockResolvedValue([
+      {
+        id: "history-local",
+        serverId: "",
+        connectionId: localProfile.id,
+        engine: "postgresql",
+        databaseName: "app",
+        sqlText: "SELECT 1",
+        result: "success",
+        durationMs: 4,
+        rowCount: 1,
+        errorSummary: null,
+        startedAt: 1_700_000_000,
+      },
+    ]);
+    useDatabaseWorkspaceStore.getState().openTab(localProfile);
+    const tab = useDatabaseWorkspaceStore.getState().tabs[localProfile.id];
+    render(
+      <DatabaseSqlWorkspace
+        tab={tab}
+        snapshot={{ ...snapshot, profileId: localProfile.id, serverId: "" }}
+        onConnect={vi.fn()}
+        onConnectionMayHaveClosed={vi.fn()}
+      />,
+    );
+
+    const history = await screen.findByRole("region", {
+      name: "Query history and saved snippets",
+    });
+    expect((await within(history).findAllByText("Local development")).length).toBeGreaterThan(0);
+    expect(within(history).queryByText("Deleted connection")).not.toBeInTheDocument();
   });
 });

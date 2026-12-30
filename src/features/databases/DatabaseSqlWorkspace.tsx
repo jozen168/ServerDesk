@@ -46,7 +46,7 @@ import {
   formatDatabaseEndpoint,
 } from "@/features/databases/databaseProfileForm";
 import { useDatabaseQueryStore, type DatabaseQueryEntry } from "@/stores/databaseQueryStore";
-import { useDatabaseProfileStore } from "@/stores/databaseProfileStore";
+import { LOCAL_DATABASE_PROFILE_KEY, useDatabaseProfileStore } from "@/stores/databaseProfileStore";
 import {
   useDatabaseWorkspaceStore,
   type DatabaseSqlLastRun,
@@ -755,7 +755,7 @@ export function DatabaseSqlWorkspace({
   const queryEntries = useDatabaseQueryStore((state) => state.entries);
   const queryEntry = activeQueryTab ? queryEntries[activeQueryTab.id] : undefined;
   const connections = useDatabaseProfileStore(
-    (state) => state.profiles[tab.serverId] ?? EMPTY_CONNECTIONS,
+    (state) => state.profiles[tab.serverId || LOCAL_DATABASE_PROFILE_KEY] ?? EMPTY_CONNECTIONS,
   );
   const [confirmation, setConfirmation] = useState<PendingRun | null>(null);
   const [cancelling, setCancelling] = useState(false);
