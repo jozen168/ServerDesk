@@ -593,3 +593,14 @@ false)`. The analyzer now classifies `set_config` and related
   policy. There is no second backend confirmation document for a file overwrite
   because the flag is explicit and the destination is user-chosen. Protect
   important dump destinations with normal filesystem permissions.
+
+## Desktop webview Content Security Policy
+
+Production builds inject a Content Security Policy from `src-tauri/tauri.conf.json`:
+scripts and images load only from the bundled application (plus data/blob images), styles
+allow the inline style attributes used by React components, fonts allow the bundled
+font files, and network connections are limited to Tauri IPC. Remote scripts, frames,
+objects, and `unsafe-eval` are not allowed. Development uses a separate `devCsp` that adds
+only the local Vite server and its required inline bootstrap script. Update both policies
+when adding a new asset or connection source, and verify the packaged app in a desktop
+build.
