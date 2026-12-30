@@ -166,6 +166,7 @@ pub fn run() {
             commands::servers::create_server,
             commands::servers::update_server,
             commands::servers::delete_server,
+            commands::credentials::check_credential_store,
             commands::credentials::create_credential,
             commands::credentials::store_credential,
             commands::credentials::delete_credential,

@@ -45,6 +45,10 @@ pub trait CredentialStore: Send + Sync {
     fn set_secret(&self, reference: &str, secret: &str) -> Result<(), AppError>;
     fn get_secret(&self, reference: &str) -> Result<String, AppError>;
     fn delete_secret(&self, reference: &str) -> Result<(), AppError>;
+    /// Returns whether the store can be reached without exposing any secret.
+    fn check_available(&self) -> Result<(), AppError> {
+        Ok(())
+    }
 }
 
 pub struct OsCredentialStore;
@@ -70,6 +74,13 @@ impl CredentialStore for OsCredentialStore {
 
         match entry(reference)?.delete_credential() {
             Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(error) => Err(map_keyring_error(error)),
+        }
+    }
+
+    fn check_available(&self) -> Result<(), AppError> {
+        match entry("serverdesk:probe:availability")?.get_password() {
+            Ok(_) | Err(KeyringError::NoEntry) => Ok(()),
             Err(error) => Err(map_keyring_error(error)),
         }
     }
@@ -242,6 +253,12 @@ pub type SharedCredentialStore = Arc<dyn CredentialStore>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_store_reports_available_without_exposing_secrets() {
+        let store = MemoryCredentialStore::default();
+        assert!(store.check_available().is_ok());
+    }
 
     #[test]
     fn memory_store_round_trip() {
