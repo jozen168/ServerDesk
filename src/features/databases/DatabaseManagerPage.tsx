@@ -509,11 +509,7 @@ function DatabaseWorkspaceTopBar({
           </p>
           <p className="max-w-64 truncate font-mono text-[10px] text-muted-foreground">
             {selectedProfile
-              ? formatDatabaseEndpoint(
-                  selectedProfile.host,
-                  selectedProfile.port,
-                  selectedProfile.socket,
-                )
+              ? formatDatabaseEndpoint(selectedProfile.host, selectedProfile.port)
               : contextServer
                 ? `${contextServer.username}@${contextServer.host}:${contextServer.port}`
                 : "Choose or add a database profile"}
@@ -899,8 +895,7 @@ function DatabaseWorkspaceTabHeader({
             {tab.readOnly ? <Badge variant="warning">Read-only</Badge> : null}
           </div>
           <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-            {server?.name ?? tab.serverId} ·{" "}
-            {formatDatabaseEndpoint(tab.host, tab.port, tab.socket)}
+            {server?.name ?? tab.serverId} · {formatDatabaseEndpoint(tab.host, tab.port)}
           </p>
         </div>
       </div>
@@ -2484,11 +2479,7 @@ function DatabaseManagerPage() {
                 },
                 {
                   label: "Endpoint",
-                  value: formatDatabaseEndpoint(
-                    deleteTarget.host,
-                    deleteTarget.port,
-                    deleteTarget.socket,
-                  ),
+                  value: formatDatabaseEndpoint(deleteTarget.host, deleteTarget.port),
                 },
               ]
             : undefined

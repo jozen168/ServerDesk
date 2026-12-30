@@ -119,7 +119,7 @@ function DatabaseProfileDialog({
   const testRequest = useRef(0);
 
   const savedPasswordExists = profile?.hasCredential ?? false;
-  const destination = formatDatabaseEndpoint(values.host, values.port, values.socket);
+  const destination = formatDatabaseEndpoint(values.host, values.port);
   const localDirect = values.serverId.trim().length === 0;
   const testError = testState.status === "error" ? describeConnectionError(testState.error) : null;
 
@@ -509,9 +509,8 @@ function DatabaseProfileDialog({
                   id="database-profile-socket-help"
                   className="text-[11px] leading-relaxed text-muted-foreground"
                 >
-                  {localDirect
-                    ? "Local mode connects directly to this loopback host and port."
-                    : "Recorded as profile context. The tunnel forwards loopback TCP to this host and port."}
+                  Profile note only. Connections always use the Host and Port above; this value does
+                  not change how ServerDesk connects.
                 </p>
               )}
             </div>

@@ -121,7 +121,7 @@ describe("database profile form", () => {
   it("formats endpoints and latency for the connection list", () => {
     expect(formatDatabaseEndpoint("127.0.0.1", 5432)).toBe("127.0.0.1:5432");
     expect(formatDatabaseEndpoint("2001:db8::1", 3306)).toBe("[2001:db8::1]:3306");
-    expect(formatDatabaseEndpoint("127.0.0.1", 5432, "/var/run/db.sock")).toBe("/var/run/db.sock");
+    expect(formatDatabaseEndpoint("127.0.0.1", 5432)).toBe("127.0.0.1:5432");
     expect(formatLatency(3)).toBe("3 ms");
     expect(formatLatency(1200)).toBe("1.2 s");
     expect(formatLatency(null)).toBe("Not measured");
