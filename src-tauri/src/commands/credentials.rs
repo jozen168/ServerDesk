@@ -11,6 +11,15 @@ use crate::core::{
     ssh::validate_private_key,
 };
 
+/// Reports whether the OS credential store can be reached without reading or
+/// returning any saved secret.
+#[tauri::command]
+pub fn check_credential_store(
+    credentials: State<'_, Arc<dyn CredentialStore>>,
+) -> Result<(), AppError> {
+    credentials.check_available()
+}
+
 #[tauri::command]
 pub fn create_credential(
     credentials: State<'_, Arc<dyn CredentialStore>>,
