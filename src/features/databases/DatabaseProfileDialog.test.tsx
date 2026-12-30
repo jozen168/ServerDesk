@@ -56,6 +56,7 @@ const profile: DatabaseProfile = {
   databaseName: "app",
   username: "app",
   hasCredential: true,
+  passwordRequired: true,
   readOnly: true,
   sslMode: "required",
   createdAt: 1,
@@ -334,6 +335,7 @@ describe("DatabaseProfileDialog", () => {
       databaseName: input.databaseName ?? null,
       username: input.username,
       hasCredential: true,
+      passwordRequired: true,
       readOnly: input.readOnly,
       sslMode: input.sslMode ?? null,
       createdAt: 1,
@@ -388,6 +390,60 @@ describe("DatabaseProfileDialog", () => {
     );
   });
 
+  it("tests and saves a passwordless profile without sending a password", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testDatabaseProfileDraft).mockResolvedValue(testResult);
+    vi.mocked(createDatabaseProfile).mockImplementation(async (input) => ({
+      id: "profile-passwordless",
+      serverId: input.serverId,
+      connectionMode: input.connectionMode,
+      name: input.name,
+      engine: input.engine,
+      host: input.host,
+      port: input.port,
+      socket: input.socket ?? null,
+      databaseName: input.databaseName ?? null,
+      username: input.username,
+      hasCredential: false,
+      passwordRequired: false,
+      readOnly: input.readOnly,
+      sslMode: input.sslMode ?? null,
+      createdAt: 1,
+      updatedAt: 1,
+      lastUsedAt: null,
+    }));
+    const { onSaved } = renderDialog(null, { servers: [], activeServerId: null });
+
+    await user.type(screen.getByLabelText("Profile name"), "Local passwordless");
+    await user.type(screen.getByLabelText("Username"), "app");
+    await user.click(screen.getByLabelText("No password"));
+    expect(screen.queryByLabelText("Database password")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    await waitFor(() =>
+      expect(testDatabaseProfileDraft).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Local passwordless",
+          passwordRequired: false,
+          password: null,
+        }),
+        null,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+
+    await waitFor(() =>
+      expect(createDatabaseProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Local passwordless",
+          passwordRequired: false,
+          password: null,
+        }),
+      ),
+    );
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ passwordRequired: false }));
+  });
+
   it("saves a MySQL profile with all non-secret fields", async () => {
     const user = userEvent.setup();
     vi.mocked(createDatabaseProfile).mockImplementation(async (input) => ({
@@ -402,6 +458,7 @@ describe("DatabaseProfileDialog", () => {
       databaseName: input.databaseName ?? null,
       username: input.username,
       hasCredential: true,
+      passwordRequired: true,
       readOnly: input.readOnly,
       sslMode: input.sslMode ?? null,
       createdAt: 1,
@@ -435,6 +492,7 @@ describe("DatabaseProfileDialog", () => {
         username: "app",
         readOnly: true,
         sslMode: null,
+        passwordRequired: true,
         password: "fixture-password",
       });
     });

@@ -54,6 +54,7 @@ fn profile_input(server_id: &str, name: &str) -> DatabaseProfileInput {
         username: "app".to_string(),
         read_only: true,
         ssl_mode: Some(DatabaseSslMode::VerifyCa),
+        password_required: true,
         password: Some("fixture-password".to_string()),
     }
 }
@@ -479,6 +480,7 @@ fn connection_snapshots_expose_engine_version_read_only_and_typed_errors() {
         database_name: Some("app".to_string()),
         username: "app".to_string(),
         credential_ref: Some("serverdesk:db:hidden-reference".to_string()),
+        password_required: true,
         read_only: true,
         ssl_mode: Some("required".to_string()),
         created_at: 1,
@@ -590,4 +592,104 @@ fn profile_service_does_not_accept_a_credential_reference_from_the_input() {
                 .expect("generated reference"),
         )
         .expect("profile uses the generated credential reference");
+}
+
+#[test]
+fn creating_a_profile_without_a_password_never_writes_a_credential() {
+    let (_directory, database, credentials, index, server_id) = setup();
+    let service = DatabaseProfileService::new(&database, &credentials, &index);
+    let mut input = profile_input("", "Local passwordless");
+    input.password_required = false;
+    input.password = None;
+
+    let profile = service.create(input).expect("passwordless profile");
+    assert!(!profile.password_required);
+    assert!(!profile.has_credential);
+    let stored = database
+        .get_database_connection(&profile.id)
+        .expect("stored profile")
+        .expect("profile exists");
+    assert!(!stored.password_required);
+    assert!(stored.credential_ref.is_none());
+
+    let json = serde_json::to_value(&profile).expect("profile json");
+    assert_eq!(json["passwordRequired"], false);
+    assert!(credentials.get_secret("serverdesk:db:unused").is_err());
+
+    let mut invalid = profile_input(&server_id, "Password with no-password flag");
+    invalid.password_required = false;
+    invalid.password = Some("fixture-password".to_string());
+    assert_eq!(
+        service
+            .create(invalid)
+            .expect_err("password with no-password flag")
+            .code,
+        ErrorCode::Validation
+    );
+}
+
+#[test]
+fn switching_password_requirement_clears_and_recreates_the_saved_credential() {
+    let (_directory, database, credentials, index, server_id) = setup();
+    let service = DatabaseProfileService::new(&database, &credentials, &index);
+    let profile = service
+        .create(profile_input(&server_id, "Primary"))
+        .expect("password profile");
+    let reference = database
+        .get_database_connection(&profile.id)
+        .expect("stored profile")
+        .and_then(|stored| stored.credential_ref)
+        .expect("credential reference");
+    assert!(credentials.get_secret(&reference).is_ok());
+
+    let mut without_password = profile_input(&server_id, "Primary");
+    without_password.password_required = false;
+    without_password.password = None;
+    let updated = service
+        .update(&profile.id, without_password)
+        .expect("remove password requirement");
+    assert!(!updated.password_required);
+    assert!(!updated.has_credential);
+    assert!(credentials.get_secret(&reference).is_err());
+    assert!(
+        database
+            .get_database_connection(&profile.id)
+            .expect("stored profile")
+            .expect("profile exists")
+            .credential_ref
+            .is_none()
+    );
+
+    let mut with_password = profile_input(&server_id, "Primary");
+    with_password.password = Some("replacement-password".to_string());
+    let updated = service
+        .update(&profile.id, with_password)
+        .expect("require password again");
+    assert!(updated.password_required);
+    assert!(updated.has_credential);
+    let new_reference = database
+        .get_database_connection(&profile.id)
+        .expect("stored profile")
+        .and_then(|stored| stored.credential_ref)
+        .expect("new credential reference");
+    assert_eq!(
+        credentials.get_secret(&new_reference).expect("new secret"),
+        "replacement-password"
+    );
+}
+
+#[test]
+fn input_without_password_required_field_still_requires_a_password() {
+    let input: DatabaseProfileInput = serde_json::from_value(json!({
+        "serverId": "server-1",
+        "connectionMode": "ssh_tunnel",
+        "name": "Legacy payload",
+        "engine": "postgresql",
+        "host": "127.0.0.1",
+        "port": 5432,
+        "username": "app",
+        "readOnly": false
+    }))
+    .expect("legacy payload");
+    assert!(input.password_required);
 }

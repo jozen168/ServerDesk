@@ -256,6 +256,7 @@ export type DatabaseProfile = {
   databaseName: string | null;
   username: string;
   hasCredential: boolean;
+  passwordRequired: boolean;
   readOnly: boolean;
   sslMode: DatabaseSslMode | null;
   createdAt: number;
@@ -277,6 +278,8 @@ export type DatabaseProfileInput = {
   username: string;
   readOnly: boolean;
   sslMode?: DatabaseSslMode | null;
+  /** Whether the account authenticates with a password. Defaults to true when omitted. */
+  passwordRequired?: boolean;
   /** Omit or set null to keep the saved password on update. */
   password?: string | null;
 };

@@ -11,7 +11,7 @@ use crate::storage::{
 
 const DATABASE_CONNECTION_COLUMNS: &str = "id, server_id, connection_mode, name, engine, host, port, \
      socket, database_name, username, credential_ref, read_only, ssl_mode, created_at, \
-     updated_at, last_used_at";
+     updated_at, last_used_at, password_required";
 
 const DATABASE_QUERY_HISTORY_COLUMNS: &str = "id, server_id, connection_id, engine, \
      database_name, sql_text, result, duration_ms, row_count, error_summary, started_at";
@@ -56,8 +56,8 @@ impl Database {
                 "INSERT INTO database_connections (
                     id, server_id, connection_mode, name, engine, host, port, socket,
                     database_name, username, credential_ref, read_only, ssl_mode,
-                    created_at, updated_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    created_at, updated_at, password_required
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     id,
                     nullable_server_id(&input.server_id),
@@ -74,6 +74,7 @@ impl Database {
                     input.ssl_mode,
                     now,
                     now,
+                    if input.password_required { 1 } else { 0 },
                 ],
             )?;
 
@@ -160,8 +161,8 @@ impl Database {
                     server_id = ?1, connection_mode = ?2, name = ?3, engine = ?4,
                     host = ?5, port = ?6, socket = ?7, database_name = ?8,
                     username = ?9, credential_ref = ?10, read_only = ?11,
-                    ssl_mode = ?12, updated_at = ?13
-                 WHERE id = ?14",
+                    ssl_mode = ?12, updated_at = ?13, password_required = ?14
+                 WHERE id = ?15",
                 params![
                     nullable_server_id(&input.server_id),
                     input.connection_mode.as_str(),
@@ -176,6 +177,7 @@ impl Database {
                     if input.read_only { 1 } else { 0 },
                     input.ssl_mode,
                     now,
+                    if input.password_required { 1 } else { 0 },
                     id,
                 ],
             )?;
@@ -509,6 +511,7 @@ fn row_to_database_connection(row: &Row<'_>) -> rusqlite::Result<DatabaseConnect
         created_at: row.get(13)?,
         updated_at: row.get(14)?,
         last_used_at: row.get(15)?,
+        password_required: row.get::<_, i64>(16)? != 0,
     })
 }
 

@@ -215,6 +215,7 @@ mod tests {
             database_name: Some("app".to_string()),
             username: "app".to_string(),
             credential_ref: credential_ref.map(str::to_string),
+            password_required: true,
             read_only: true,
             ssl_mode: Some("require".to_string()),
         }

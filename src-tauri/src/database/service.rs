@@ -309,6 +309,7 @@ mod tests {
             database_name: Some("app".to_string()),
             username: "app".to_string(),
             credential_ref: None,
+            password_required: true,
             read_only: true,
             ssl_mode: Some("required".to_string()),
             created_at: 0,

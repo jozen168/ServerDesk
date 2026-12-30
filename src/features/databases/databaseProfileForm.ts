@@ -41,6 +41,7 @@ export type DatabaseProfileFormValues = {
   socket: string;
   databaseName: string;
   username: string;
+  passwordRequired: boolean;
   password: string;
   readOnly: boolean;
   sslMode: DatabaseSslMode | "default";
@@ -48,9 +49,12 @@ export type DatabaseProfileFormValues = {
 
 export type DatabaseProfileFormField = keyof DatabaseProfileFormValues;
 
-export type DatabaseProfileFormErrors = Partial<
-  Record<Exclude<DatabaseProfileFormField, "readOnly">, string>
+export type DatabaseProfileFormErrorField = Exclude<
+  DatabaseProfileFormField,
+  "readOnly" | "passwordRequired"
 >;
+
+export type DatabaseProfileFormErrors = Partial<Record<DatabaseProfileFormErrorField, string>>;
 
 const invalidHostCharacters = /[^a-zA-Z0-9._:%-]/;
 const whitespace = /\s/;
@@ -79,6 +83,7 @@ export function emptyDatabaseProfileForm(
     socket: "",
     databaseName: "",
     username: "",
+    passwordRequired: true,
     password: "",
     readOnly: false,
     sslMode: "default",
@@ -98,6 +103,7 @@ export function databaseProfileFormFromProfile(
     socket: profile.socket ?? "",
     databaseName: profile.databaseName ?? "",
     username: profile.username,
+    passwordRequired: profile.passwordRequired,
     // The backend never sends the saved password. The field always starts
     // empty so editing cannot echo a secret into the DOM.
     password: "",
@@ -162,7 +168,7 @@ export function validateDatabaseProfileForm(
     errors.username = "Enter a valid database username without spaces.";
   }
 
-  if (values.password.length > MAX_DATABASE_PASSWORD_BYTES) {
+  if (values.passwordRequired && values.password.length > MAX_DATABASE_PASSWORD_BYTES) {
     errors.password = "The database password is too long.";
   }
 
@@ -175,8 +181,8 @@ export function validateDatabaseProfileForm(
 
 export function firstDatabaseProfileFormError(
   errors: DatabaseProfileFormErrors,
-): Exclude<DatabaseProfileFormField, "readOnly"> | null {
-  const order: Exclude<DatabaseProfileFormField, "readOnly">[] = [
+): DatabaseProfileFormErrorField | null {
+  const order: DatabaseProfileFormErrorField[] = [
     "name",
     "serverId",
     "engine",
@@ -189,7 +195,7 @@ export function firstDatabaseProfileFormError(
     "sslMode",
   ];
 
-  return order.find((field) => Boolean(errors[field as keyof DatabaseProfileFormErrors])) ?? null;
+  return order.find((field) => Boolean(errors[field])) ?? null;
 }
 
 export function databaseProfileInputFromForm(
@@ -212,9 +218,10 @@ export function databaseProfileInputFromForm(
     username: values.username.trim(),
     readOnly: values.readOnly,
     sslMode,
+    passwordRequired: values.passwordRequired,
     // An empty field means "keep the saved credential" on update and "no
     // password" on create. The saved password is never sent to React.
-    password: values.password.length > 0 ? values.password : null,
+    password: values.passwordRequired && values.password.length > 0 ? values.password : null,
   };
 }
 

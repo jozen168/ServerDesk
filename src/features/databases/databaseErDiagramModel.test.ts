@@ -323,6 +323,7 @@ describe("database ER diagram model", () => {
       databaseName: "app",
       username: "app",
       hasCredential: true,
+      passwordRequired: true,
       readOnly: false,
       sslMode: null,
       createdAt: 1,

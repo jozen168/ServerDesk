@@ -46,6 +46,7 @@ const profile: DatabaseProfile = {
   databaseName: "app",
   username: "app",
   hasCredential: true,
+  passwordRequired: true,
   readOnly: true,
   sslMode: "verify-ca",
   createdAt: 1,

@@ -44,6 +44,7 @@ fn connection_input(server_id: &str, name: &str, engine: DatabaseEngine) -> NewD
         database_name: Some("app".to_string()),
         username: "app".to_string(),
         credential_ref: Some("credential:database-profile".to_string()),
+        password_required: true,
         read_only: true,
         ssl_mode,
     }

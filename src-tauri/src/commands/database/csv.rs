@@ -414,6 +414,7 @@ mod tests {
             database_name: Some("app".to_string()),
             username: "app".to_string(),
             credential_ref: None,
+            password_required: true,
             read_only: false,
             ssl_mode: None,
             created_at: 1,

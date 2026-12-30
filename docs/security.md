@@ -64,7 +64,10 @@ connection for the tunnel. Each local client is carried in a `direct-tcpip`
 channel inside the authenticated SSH session.
 
 Local-direct profiles do not use SSH or open a ServerDesk tunnel. They connect
-only to `localhost`, `127.0.0.1`, or `::1` on this computer. The backend repeats
+only to `localhost`, `127.0.0.1`, or `::1` on this computer. A profile saved
+with **No password** stores no credential and connects with an empty password.
+A profile that requires a password still reports a missing credential instead of
+falling back to an empty password. The backend repeats
 that loopback validation before the database driver connects, so a saved local
 profile cannot be turned into a remote TCP client. Unix socket paths are not
 used; the profile's **Socket** value is metadata only.
