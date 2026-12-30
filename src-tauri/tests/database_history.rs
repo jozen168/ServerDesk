@@ -362,7 +362,7 @@ fn filters_and_restart_persistence_keep_history_queryable() {
 
     {
         let database = Database::open(&path).expect("reopen database");
-        assert_eq!(database.schema_version().expect("schema version"), 8);
+        assert_eq!(database.schema_version().expect("schema version"), 9);
 
         let all = list_query_history(&database, &DatabaseQueryHistoryFilter::default())
             .expect("history after restart");
