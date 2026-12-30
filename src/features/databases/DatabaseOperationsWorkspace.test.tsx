@@ -183,17 +183,25 @@ function renderWorkspace({
   connected = true,
   tab = prepareWorkspace(),
   readOnly = false,
+  local = false,
 }: {
   connected?: boolean;
   tab?: ReturnType<typeof prepareWorkspace>;
   readOnly?: boolean;
+  local?: boolean;
 } = {}) {
+  const activeProfile = local
+    ? { ...profile, id: "local-1", serverId: "", connectionMode: "local_direct" as const }
+    : profile;
+  const activeSnapshot = local
+    ? { ...snapshot, profileId: activeProfile.id, serverId: "" }
+    : snapshot;
   return render(
     <DatabaseOperationsWorkspace
       tab={tab}
-      profile={readOnly ? { ...profile, readOnly: true } : profile}
-      server={server}
-      snapshot={readOnly ? { ...snapshot, readOnly: true } : snapshot}
+      profile={readOnly ? { ...activeProfile, readOnly: true } : activeProfile}
+      server={local ? null : server}
+      snapshot={readOnly ? { ...activeSnapshot, readOnly: true } : activeSnapshot}
       connected={connected}
       onConnect={() => {}}
     />,
@@ -258,6 +266,15 @@ describe("DatabaseOperationsWorkspace", () => {
     expect(screen.getByRole("button", { name: "Create backup" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Restore backup" })).toBeEnabled();
     expect(screen.getByText(/No imports, exports, backups/)).toBeInTheDocument();
+  });
+
+  it("does not detect dump tools for local direct profiles", async () => {
+    renderWorkspace({ local: true });
+
+    expect(await screen.findByText("Local direct mode")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Import CSV" })).toBeEnabled();
+    expect(getDatabaseDumpTools).not.toHaveBeenCalled();
+    expect(screen.queryByText("Backup tool detection failed")).not.toBeInTheDocument();
   });
 
   it("shows a disconnected state with connect and recent task history", async () => {

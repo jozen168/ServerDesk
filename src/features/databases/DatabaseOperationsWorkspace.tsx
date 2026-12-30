@@ -311,10 +311,10 @@ export function DatabaseOperationsWorkspace({
     !connected || !database || !selectedTableName ? { status: "idle" } : columnState;
 
   useEffect(() => {
-    if (connected) {
+    if (connected && !localDirect) {
       void detectDumpTools(profile.id);
     }
-  }, [connected, detectDumpTools, profile.id]);
+  }, [connected, detectDumpTools, localDirect, profile.id]);
 
   const activeTransfers = useMemo(() => {
     const entries: Array<{
