@@ -6,7 +6,8 @@
 
 pub const PING: &str = "SELECT 1";
 
-pub const SERVER_INFO: &str = "SELECT version() AS version, current_database() AS database_name";
+pub const SERVER_INFO: &str = "SELECT version() AS version, current_database() AS database_name, \
+    pg_catalog.pg_backend_pid() AS session_id";
 
 /// Applies a session-wide read-only default before the connection is reported
 /// as usable. PostgreSQL rejects writes to non-temporary objects in every

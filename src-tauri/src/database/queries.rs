@@ -643,6 +643,16 @@ fn statement_has_write(tokens: &[SqlToken]) -> bool {
     ) && find_top_level_word(tokens, "into", 1).is_some()
 }
 
+/// Whether SQL may leave state in its session, such as an open transaction, a
+/// temporary table, or a changed setting. Unparseable SQL counts as stateful.
+pub(crate) fn may_change_session_state(engine: DatabaseEngine, sql: &str) -> bool {
+    split_sql_statements(engine, sql).map_or(true, |statements| {
+        statements
+            .iter()
+            .any(|statement| statement_has_write(&statement.tokens))
+    })
+}
+
 fn find_top_level_word(tokens: &[SqlToken], needle: &str, start: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (position, token) in tokens.iter().enumerate().skip(start) {
@@ -1422,5 +1432,24 @@ mod tests {
         drop(guard);
         assert_eq!(registry.active_count(), 0);
         assert!(!registry.cancel("query-1"));
+    }
+
+    #[test]
+    fn only_plain_reads_leave_a_session_without_state() {
+        for engine in [DatabaseEngine::Mysql, DatabaseEngine::Postgresql] {
+            assert!(!may_change_session_state(
+                engine,
+                "SELECT 1; SELECT 'begin'"
+            ));
+            for sql in [
+                "BEGIN",
+                "START TRANSACTION",
+                "SELECT 1; SET SESSION sql_mode = ''",
+                "CREATE TEMPORARY TABLE t (id int)",
+                "SELECT set_config('search_path', 'x', false)",
+            ] {
+                assert!(may_change_session_state(engine, sql), "{sql}");
+            }
+        }
     }
 }
