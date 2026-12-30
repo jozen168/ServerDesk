@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { AppErrorBoundary } from "@/components/shared/AppErrorBoundary";
+import { LoadingState } from "@/components/ui/states";
 import { Topbar } from "@/components/layout/Topbar";
 import { useConnectionEvents } from "@/hooks/useConnectionEvents";
 import { useTerminalEvents } from "@/hooks/useTerminalEvents";
@@ -77,7 +78,18 @@ function AppShell() {
         />
         <main id="main-content" className="mx-auto w-full max-w-[1440px] px-5 py-6 md:px-8 md:py-7">
           <AppErrorBoundary key={location.pathname} variant="page">
-            <Outlet />
+            <Suspense
+              fallback={
+                <div className="space-y-4">
+                  <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+                    Loading page
+                  </h2>
+                  <LoadingState rows={5} />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </AppErrorBoundary>
         </main>
       </div>

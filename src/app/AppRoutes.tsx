@@ -1,21 +1,69 @@
+import { lazy } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/app/AppShell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { OverviewPage } from "@/features/dashboard/OverviewPage";
-import { DatabaseManagerPage } from "@/features/databases/DatabaseManagerPage";
-import { FileManagerPage } from "@/features/files/FileManagerPage";
-import { HistoryPage } from "@/features/history/HistoryPage";
-import { LogsPage } from "@/features/logs/LogsPage";
-import { MonitoringPage } from "@/features/monitoring/MonitoringPage";
-import { ProjectsPage } from "@/features/projects/ProjectsPage";
-import { SecurityPage } from "@/features/security/SecurityPage";
-import { ServersPage } from "@/features/servers/ServersPage";
-import { ServicesPage } from "@/features/services/ServicesPage";
-import { SettingsPage } from "@/features/settings/SettingsPage";
-import { StyleGuidePage } from "@/features/style-guide/StyleGuidePage";
-import { TerminalPage } from "@/features/terminal/TerminalPage";
+
+// Route pages are loaded on demand so the initial window does not parse the
+// database workspace, terminal, or charts before the user opens them.
+const OverviewPage = lazy(() =>
+  import("@/features/dashboard/OverviewPage").then((module) => ({ default: module.OverviewPage })),
+);
+const DatabaseManagerPage = lazy(() =>
+  import("@/features/databases/DatabaseManagerPage").then((module) => ({
+    default: module.DatabaseManagerPage,
+  })),
+);
+const FileManagerPage = lazy(() =>
+  import("@/features/files/FileManagerPage").then((module) => ({
+    default: module.FileManagerPage,
+  })),
+);
+const HistoryPage = lazy(() =>
+  import("@/features/history/HistoryPage").then((module) => ({ default: module.HistoryPage })),
+);
+const LogsPage = lazy(() =>
+  import("@/features/logs/LogsPage").then((module) => ({ default: module.LogsPage })),
+);
+const MonitoringPage = lazy(() =>
+  import("@/features/monitoring/MonitoringPage").then((module) => ({
+    default: module.MonitoringPage,
+  })),
+);
+const ProjectsPage = lazy(() =>
+  import("@/features/projects/ProjectsPage").then((module) => ({
+    default: module.ProjectsPage,
+  })),
+);
+const SecurityPage = lazy(() =>
+  import("@/features/security/SecurityPage").then((module) => ({
+    default: module.SecurityPage,
+  })),
+);
+const ServersPage = lazy(() =>
+  import("@/features/servers/ServersPage").then((module) => ({ default: module.ServersPage })),
+);
+const ServicesPage = lazy(() =>
+  import("@/features/services/ServicesPage").then((module) => ({
+    default: module.ServicesPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("@/features/settings/SettingsPage").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const StyleGuidePage = lazy(() =>
+  import("@/features/style-guide/StyleGuidePage").then((module) => ({
+    default: module.StyleGuidePage,
+  })),
+);
+const TerminalPage = lazy(() =>
+  import("@/features/terminal/TerminalPage").then((module) => ({
+    default: module.TerminalPage,
+  })),
+);
 
 function NotFoundPage() {
   return (

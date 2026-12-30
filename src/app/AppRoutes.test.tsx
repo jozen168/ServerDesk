@@ -38,7 +38,7 @@ describe("application shell", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Skip to content" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Servers" }));
