@@ -499,6 +499,17 @@ function DatabaseObjectActionHost({
             </DialogDescription>
           </DialogHeader>
 
+          {intent ? (
+            <p className="font-mono text-[11px] text-muted-foreground" data-testid="object-target">
+              Connection {profileName}
+              {intent.type === "create"
+                ? ` · Database ${intent.database ?? "default"}${intent.schema ? ` / ${intent.schema}` : ""}`
+                : "definition" in intent
+                  ? ` · Database ${intent.definition.database ?? "default"}${intent.definition.schema ? ` / ${intent.definition.schema}` : ""}`
+                  : ""}
+            </p>
+          ) : null}
+
           {blockedReason ? (
             <Alert variant="warning">
               <WarningCircleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

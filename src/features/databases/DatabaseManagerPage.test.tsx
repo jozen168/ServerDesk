@@ -18,6 +18,7 @@ import {
   runDatabaseStructureAction,
 } from "@/services/databaseStructure";
 import { getDatabaseRolePrivileges, listDatabaseRoles } from "@/services/databaseRoles";
+import { previewDatabaseObjectAction } from "@/services/databaseObjects";
 import { createDatabaseRowRequestId, readTableRows } from "@/services/databaseRows";
 import {
   connectDatabaseProfile,
@@ -111,6 +112,12 @@ vi.mock("@/services/databaseDiscovery", () => ({
   getObjectCounts: vi.fn(),
   loadExplorerNode: vi.fn(),
   refreshExplorerNode: vi.fn(),
+}));
+
+vi.mock("@/services/databaseObjects", () => ({
+  inspectDatabaseObject: vi.fn(),
+  previewDatabaseObjectAction: vi.fn(),
+  runDatabaseObjectAction: vi.fn(),
 }));
 
 vi.mock("@/services/databaseStructure", () => ({
@@ -1650,6 +1657,86 @@ describe("DatabaseManagerPage", () => {
       useDatabaseQueryStore.getState().entries[analyticsQueryId]?.result?.results[0].columns[0]
         .name,
     ).toBe("visits");
+  });
+
+  it("creates views on the connection that owns the explorer row", async () => {
+    const user = userEvent.setup();
+    useConnectedServer();
+    useTwoProfiles();
+    useTwoDatabaseNodes();
+    const viewsPayload = (database: string): DatabaseExplorerNodePayload => ({
+      nodeKind: "views",
+      payload: {
+        items: [
+          {
+            database,
+            schema: null,
+            name: "visits",
+            kind: "view",
+            owner: { status: "available", value: "app" },
+            encoding: { status: "available", value: "UTF8" },
+            collation: { status: "available", value: "utf8mb4_0900_ai_ci" },
+            sizeBytes: { status: "unavailable" },
+            engine: { status: "available", value: "InnoDB" },
+          },
+        ],
+        limit: 100,
+        offset: 0,
+        hasMore: false,
+        total: 1,
+      },
+    });
+    useDatabaseWorkspaceStore.getState().openTab(profile);
+    useDatabaseExplorerStore.setState({
+      nodes: {
+        ...useDatabaseExplorerStore.getState().nodes,
+        [databaseExplorerNodeKey(analyticsProfile.id, {
+          kind: "views",
+          database: "metrics",
+          schema: null,
+        })]: {
+          status: "ready",
+          payload: viewsPayload("metrics"),
+          updatedAt: 1,
+        },
+      },
+    });
+    vi.mocked(previewDatabaseObjectAction).mockResolvedValue({
+      action: "create_view",
+      engine: "mysql",
+      object: { kind: "view", database: "metrics", schema: null, name: "recent_visits" },
+      statements: ["CREATE VIEW recent_visits AS SELECT 1"],
+      ddl: "CREATE VIEW recent_visits AS SELECT 1",
+      warnings: [],
+      destructive: false,
+      requiresConfirmation: false,
+    });
+    renderPage();
+
+    await user.click(screen.getByRole("treeitem", { name: /^Analytics/ }));
+    await user.click(await screen.findByRole("treeitem", { name: /^metrics/ }));
+    await user.click(await screen.findByRole("treeitem", { name: /^Views/ }));
+    await user.click(screen.getByRole("button", { name: "Create views in metrics" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Create view" });
+    expect(within(dialog).getByTestId("object-target")).toHaveTextContent(
+      "Connection Analytics · Database metrics",
+    );
+    await user.type(within(dialog).getByLabelText("Name"), "recent_visits");
+    await user.clear(within(dialog).getByLabelText("SELECT query"));
+    await user.type(within(dialog).getByLabelText("SELECT query"), "SELECT 1");
+    await user.click(within(dialog).getByRole("button", { name: "Preview DDL" }));
+
+    await waitFor(() =>
+      expect(previewDatabaseObjectAction).toHaveBeenCalledWith(analyticsProfile.id, {
+        kind: "create_view",
+        name: "recent_visits",
+        query: "SELECT 1",
+        orReplace: false,
+        database: "metrics",
+        schema: null,
+      }),
+    );
   });
 
   it("keeps selected database context scoped to each connection", async () => {

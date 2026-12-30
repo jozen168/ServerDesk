@@ -1001,6 +1001,7 @@ function DatabaseManagerPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [structureIntent, setStructureIntent] = useState<DatabaseStructureIntent | null>(null);
   const [objectIntent, setObjectIntent] = useState<DatabaseObjectIntent | null>(null);
+  const [objectTargetProfileId, setObjectTargetProfileId] = useState<string | null>(null);
   const [objectRefreshToken, setObjectRefreshToken] = useState(0);
   const [tableSummaryOverrides, setTableSummaryOverrides] = useState<
     Record<string, DatabaseTableSummary>
@@ -1124,6 +1125,13 @@ function DatabaseManagerPage() {
 
   const selectedEngineForStructure = selectedEngine ?? activeTab?.engine ?? "postgresql";
   const structureConnected = selectedSnapshot?.state === "connected";
+  const objectTargetProfile =
+    objectIntent?.type === "create"
+      ? (allCachedProfiles.find((profile) => profile.id === objectTargetProfileId) ?? null)
+      : structureProfile;
+  const objectTargetSnapshot = objectTargetProfile
+    ? snapshots[objectTargetProfile.id]
+    : selectedSnapshot;
   const selectedObjectRef = useMemo(
     () => objectRefForSelection(activeExplorerSelection),
     [activeExplorerSelection],
@@ -1260,8 +1268,13 @@ function DatabaseManagerPage() {
     return payload !== null;
   }
 
+  function openObjectIntent(profile: DatabaseProfile, intent: DatabaseObjectIntent): void {
+    setObjectTargetProfileId(profile.id);
+    setObjectIntent(intent);
+  }
+
   function handleCreateObject(
-    _profile: DatabaseProfile,
+    profile: DatabaseProfile,
     group: DatabaseObjectGroupKind,
     database: string,
     schema: string | null,
@@ -1277,16 +1290,13 @@ function DatabaseManagerPage() {
           : group === "triggers"
             ? "trigger"
             : "sequence";
-    setObjectIntent({ type: "create", kind, database, schema });
+    openObjectIntent(profile, { type: "create", kind, database, schema });
   }
 
   async function refreshObjectExplorer(
+    profile: DatabaseProfile,
     object: NonNullable<typeof selectedObjectRef>,
   ): Promise<void> {
-    const profile = structureProfile;
-    if (!profile) {
-      return;
-    }
     const nodeKind =
       object.kind === "routine"
         ? "routines"
@@ -1304,11 +1314,19 @@ function DatabaseManagerPage() {
     } catch {
       // The action already succeeded; a stale explorer node is recoverable.
     }
-    setObjectRefreshToken((current) => current + 1);
+    if (profile.id === selectedProfileId) {
+      setObjectRefreshToken((current) => current + 1);
+    }
   }
 
-  async function handleObjectActionCompleted(result: DatabaseObjectActionResult): Promise<void> {
-    await refreshObjectExplorer(result.object);
+  async function handleObjectActionCompleted(
+    result: DatabaseObjectActionResult,
+    profile: DatabaseProfile | null,
+  ): Promise<void> {
+    if (!profile) {
+      return;
+    }
+    await refreshObjectExplorer(profile, result.object);
   }
 
   async function handleStructureActionCompleted(
@@ -1987,9 +2005,9 @@ function DatabaseManagerPage() {
                               connected={structureConnected}
                               object={selectedObjectRef}
                               capabilities={objectCapabilities}
-                              onIntent={setObjectIntent}
+                              onIntent={(intent) => openObjectIntent(structureProfile, intent)}
                               onRefreshExplorer={() =>
-                                void refreshObjectExplorer(selectedObjectRef)
+                                void refreshObjectExplorer(structureProfile, selectedObjectRef)
                               }
                             />
                           ) : selectedTableScope && structureProfile ? (
@@ -2031,9 +2049,9 @@ function DatabaseManagerPage() {
                               connected={structureConnected}
                               object={selectedObjectRef}
                               capabilities={objectCapabilities}
-                              onIntent={setObjectIntent}
+                              onIntent={(intent) => openObjectIntent(structureProfile, intent)}
                               onRefreshExplorer={() =>
-                                void refreshObjectExplorer(selectedObjectRef)
+                                void refreshObjectExplorer(structureProfile, selectedObjectRef)
                               }
                             />
                           ) : selectedTableScope && structureProfile ? (
@@ -2480,17 +2498,20 @@ function DatabaseManagerPage() {
       ) : null}
 
       <DatabaseObjectActionHost
-        key={`${objectIntent?.type ?? "none"}-${
+        key={`${objectTargetProfileId ?? "none"}-${objectIntent?.type ?? "none"}-${
           objectIntent?.type === "create" ? objectIntent.kind : (selectedObjectRef?.kind ?? "")
-        }-${selectedObjectRef?.name ?? ""}`}
-        profileId={structureProfile?.id ?? null}
-        profileName={structureProfile?.name ?? "this connection"}
-        engine={selectedEngineForStructure}
-        connected={structureConnected}
-        readOnly={selectedSnapshot?.readOnly ?? structureProfile?.readOnly ?? false}
+        }-${objectIntent?.type === "create" ? `${objectIntent.database ?? ""}-${objectIntent.schema ?? ""}` : (selectedObjectRef?.name ?? "")}`}
+        profileId={objectTargetProfile?.id ?? null}
+        profileName={objectTargetProfile?.name ?? "this connection"}
+        engine={objectTargetProfile?.engine ?? selectedEngineForStructure}
+        connected={objectTargetSnapshot?.state === "connected"}
+        readOnly={objectTargetSnapshot?.readOnly ?? objectTargetProfile?.readOnly ?? false}
         intent={objectIntent}
-        onClose={() => setObjectIntent(null)}
-        onCompleted={(result) => void handleObjectActionCompleted(result)}
+        onClose={() => {
+          setObjectIntent(null);
+          setObjectTargetProfileId(null);
+        }}
+        onCompleted={(result) => void handleObjectActionCompleted(result, objectTargetProfile)}
       />
     </div>
   );
